@@ -210,4 +210,5 @@
     <string name="composer_model_list_half_description">Half</string>
     <string name="composer_model_favorite_description">Favorite</string>
     <string name="composer_agent_row_label">Agent</string>
+    <string name="composer_executor_default_model_hint">This agent uses its default model. Switch to OpenCode, WorkBuddy or TRAE CN to pick a specific model.</string>
 </resources>

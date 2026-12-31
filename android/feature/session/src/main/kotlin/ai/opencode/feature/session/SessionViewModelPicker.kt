@@ -8,6 +8,7 @@ import ai.opencode.core.motion.rememberReduceMotion
 import ai.opencode.core.store.StoreOf
 import ai.opencode.core.store.observe
 import ai.opencode.feature.composer.modelpicker.ComposerFocusRestore
+import ai.opencode.feature.composer.modelpicker.ExecutorFilter
 import ai.opencode.feature.composer.modelpicker.ModelDisplayNames
 import ai.opencode.feature.composer.modelpicker.ModelListDetent
 import ai.opencode.feature.composer.modelpicker.ModelPickerEvent
@@ -67,6 +68,7 @@ internal fun SessionFeature.State.modelPickerState(
     recents: List<String> = recentModelIDs.value,
     variants: Map<String, String> = modelVariants.value,
     displayNames: Map<String, ModelDisplayNames> = modelDisplayNamesByServer.value,
+    executorID: String = ExecutorFilter.executorID,
 ): ModelPickerState = ModelPickerState(
     models = models,
     currentModel = currentModel,
@@ -81,6 +83,7 @@ internal fun SessionFeature.State.modelPickerState(
     modelDisplayNames = displayNames[server.persistenceID] ?: ModelDisplayNames(),
     agents = primaryAgents,
     currentAgentID = currentAgentID,
+    executorID = executorID,
 )
 
 /** The `SessionFeature` action a picker event stands for; null when none does. */
@@ -99,6 +102,19 @@ internal fun modelPickerAction(event: ModelPickerEvent): SessionFeature.Action? 
     ModelPickerEvent.ModelListOpened -> SessionFeature.Action.ModelListOpened
     ModelPickerEvent.ModelListClosed -> SessionFeature.Action.ModelListClosed
     ModelPickerEvent.Dismiss -> SessionFeature.Action.Binding(BindingAction.ActivePicker(null))
+    is ModelPickerEvent.ExecutorPicked -> null
+}
+
+/**
+ * ByteWorld: 执行 Agent 分类只改手机端的过滤状态（[ExecutorFilter]，不发给 OpenCode 服务）；
+ * 其余事件照旧经 [modelPickerAction] 送进 SessionFeature。
+ */
+internal fun dispatchPickerEvent(event: ModelPickerEvent, send: (SessionFeature.Action) -> Unit) {
+    if (event is ModelPickerEvent.ExecutorPicked) {
+        ExecutorFilter.executorID = event.id
+        return
+    }
+    modelPickerAction(event)?.let(send)
 }
 
 /** What the picker's state is built from, observed narrowly so a streaming reply doesn't redraw it. */
@@ -131,8 +147,10 @@ internal fun rememberModelPickerState(store: StoreOf<SessionFeature.State, Sessi
     val displayNames by remember(store) { store.state.modelDisplayNamesByServer.flow }.collectAsState(store.state.modelDisplayNamesByServer.value)
     // A pick changes only the shared sessionAgents, which store.observe doesn't follow (see AgentButton).
     val agentPicks by remember(store) { store.state.agentSelection.sessionAgents.flow }.collectAsState(store.state.sessionAgents)
-    return remember(inputs, favorites, recents, variants, visibility, hideModels, displayNames, agentPicks) {
-        store.state.modelPickerState(favorites, recents, variants, displayNames)
+    // ByteWorld: 模型列表顶部「执行 Agent 分类」选中的执行器（compose state，切了会触发重算）。
+    val executorID = ExecutorFilter.executorID
+    return remember(inputs, favorites, recents, variants, visibility, hideModels, displayNames, agentPicks, executorID) {
+        store.state.modelPickerState(favorites, recents, variants, displayNames, executorID)
     }
 }
 
@@ -144,7 +162,7 @@ internal fun rememberModelPickerState(store: StoreOf<SessionFeature.State, Sessi
 @Composable
 fun SessionModelPicker(store: StoreOf<SessionFeature.State, SessionFeature.Action>) {
     val state = rememberModelPickerState(store)
-    val onEvent: (ModelPickerEvent) -> Unit = { event -> modelPickerAction(event)?.let(store::send) }
+    val onEvent: (ModelPickerEvent) -> Unit = { event -> dispatchPickerEvent(event, store::send) }
     // With the composer on screen the route opens One Picker out of it
     // ([SessionModelPickerOverlays]), so no sheet shows meanwhile.
     val panels = LocalSessionComposerHost.current?.modelPanels
@@ -444,7 +462,7 @@ internal fun SessionModelPickerOverlays(
         controller = panels.onePicker,
         ceiling = onePickerCeiling,
         liveComposer = panels.composerInSpace(),
-        onEvent = { event -> modelPickerAction(event)?.let(store::send) },
+        onEvent = { event -> dispatchPickerEvent(event, store::send) },
         onHideKeyboard = host::dismissComposerKeyboard,
         onDismiss = panels::closeOnePicker,
         onPickModelAndClose = panels::pickOnePickerModel,

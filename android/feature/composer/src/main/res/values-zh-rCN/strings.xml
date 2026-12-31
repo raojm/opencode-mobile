@@ -208,4 +208,5 @@
     <string name="composer_model_list_half_description">半屏</string>
     <string name="composer_model_favorite_description">收藏</string>
     <string name="composer_agent_row_label">智能体</string>
+    <string name="composer_executor_default_model_hint">该 Agent 使用默认模型；切到 OpenCode、WorkBuddy 或 TRAE CN 可选具体模型。</string>
 </resources>

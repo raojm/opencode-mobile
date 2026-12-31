@@ -101,10 +101,12 @@ data class ModelPickerState(
     val showsAllModels: Boolean = false,
     /** This server's remembered labels (`modelDisplayNamesByServer[server.persistenceID]`). */
     val modelDisplayNames: ModelDisplayNames = ModelDisplayNames(),
-    /** ByteWorld: the server's primary agents, listed as chips above the models. */
+    /** ByteWorld: the server's primary agents (kept for the session's agent state). */
     val agents: List<OpenCodeAutocompleteAgent> = emptyList(),
     /** ByteWorld: the agent the composer shows; the chip row ticks it. */
     val currentAgentID: String? = null,
+    /** ByteWorld: 模型列表顶部「执行 Agent 分类」里选中的执行器（见 [ExecutorOptions]）。 */
+    val executorID: String = "opencode",
 ) {
     /** Resolve a label without borrowing another provider's capabilities. */
     val currentModelName: String
@@ -155,9 +157,13 @@ data class ModelPickerState(
 
     val unfavoriteModels: List<OpenCodeModel> get() = filteredModels.filter { it.id !in favoriteModelIDs }
 
-    /** The model list as the picker shows it. */
+    /** The model list as the picker shows it: ByteWorld 先按「执行 Agent 分类」过滤，再按 provider 分组。 */
     val modelSections: List<ModelPickerSection>
-        get() = ModelPickerSection.sections(models, favoriteModelIDs, modelFilter)
+        get() = ModelPickerSection.sections(executorModels(executorID, models), favoriteModelIDs, modelFilter)
+
+    /** ByteWorld: 当前分类下能选的模型（空 = 该分类只用默认模型，或目录里没有对应 provider 的模型）。 */
+    val executorScopedModels: List<OpenCodeModel>
+        get() = executorModels(executorID, models)
 
     /** The current model's levels, when it has any to choose between. */
     val currentLevelScale: ModelLevelScale?
@@ -248,6 +254,9 @@ sealed interface ModelPickerEvent {
 
     /** `store.activePicker = nil` (Done, Cancel, swiped away). */
     data object Dismiss : ModelPickerEvent
+
+    /** ByteWorld: 模型列表顶部「执行 Agent 分类」切到 [id]（只改本地过滤，不发给 OpenCode 服务）。 */
+    data class ExecutorPicked(val id: String) : ModelPickerEvent
 }
 
 /** Case-insensitive multi-field filter used by the picker sheets. */

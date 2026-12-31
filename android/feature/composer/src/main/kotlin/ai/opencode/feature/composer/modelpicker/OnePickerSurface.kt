@@ -106,6 +106,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -407,6 +408,7 @@ class OnePickerCatalogCache {
      */
     data class Key(
         val models: List<OpenCodeModel>,
+        val executorID: String,
         val visibility: Any?,
         val showsHiddenModels: Boolean,
         val favorites: Set<String>,
@@ -425,6 +427,7 @@ class OnePickerCatalogCache {
          */
         constructor(state: ModelPickerState, recents: List<String>, frozen: List<ModelPickerSection>?) : this(
             models = state.models,
+            executorID = state.executorID,
             visibility = state.modelVisibility,
             showsHiddenModels = state.showsAllModels,
             favorites = state.favoriteModelIDs,
@@ -473,7 +476,7 @@ class OnePickerCatalogCache {
         /** The catalog and its row snapshots for [key], from the picker's models. */
         fun build(key: Key, state: ModelPickerState): Catalog {
             val sections = key.frozen ?: OnePickerCatalog.sections(
-                models = state.pickerModels,
+                models = executorModels(state.executorID, state.pickerModels),
                 favorites = key.favorites,
                 recents = key.recents,
                 currentModelID = key.currentModelID,
@@ -612,8 +615,8 @@ private fun OnePickerPanelContent(
         val morph = morph()
         val currentHeight = maxHeight.value.toDouble()
         val bottomReserved = max(60.0, morph.composerControlsClearance)
-        // ByteWorld: the agent chip row (when the server listed primary agents) takes its height off the list.
-        val agentRowHeight = if (state.agents.isNotEmpty()) OnePickerAgentRowHeight else 0.0
+        // ByteWorld: 模型列表顶部的「执行 Agent 分类」行固定显示，占它的高度。
+        val agentRowHeight = OnePickerAgentRowHeight
         val windowListHeight = max(0.0, currentHeight - 24 - bottomReserved - agentRowHeight)
         val layoutListHeight = morph.fixedListLayoutHeight ?: max(windowListHeight, 120.0)
         val curtain = morph.fixedListLayoutHeight != null && windowListHeight + 2 < layoutListHeight
@@ -621,9 +624,7 @@ private fun OnePickerPanelContent(
 
         Column(Modifier.fillMaxSize()) {
             OnePickerGrabber(controller, isSheetFallback, finishInteractiveDrag)
-            if (state.agents.isNotEmpty()) {
-                OnePickerAgentRow(state, onEvent)
-            }
+            OnePickerAgentRow(state, onEvent)
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -644,8 +645,18 @@ private fun OnePickerPanelContent(
                         modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().requiredHeight(layoutListHeight.dp),
                     )
                     if (showsEmptyState) {
-                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            ModelListEmptyState(state, includesLoadError = true, onTryAgain = { onEvent(ModelPickerEvent.ModelListOpened) })
+                        Box(Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+                            if (executorUsesDefaultModel(state.executorID) && state.models.isNotEmpty()) {
+                                // ByteWorld: 豆包工作 / dsh 只吃默认模型，目录里没有它们的独立模型清单。
+                                Text(
+                                    stringResource(R.string.composer_executor_default_model_hint),
+                                    style = OpenCodeTextStyles.footnote,
+                                    color = OpenCodeTheme.colors.tertiaryText,
+                                    textAlign = TextAlign.Center,
+                                )
+                            } else {
+                                ModelListEmptyState(state, includesLoadError = true, onTryAgain = { onEvent(ModelPickerEvent.ModelListOpened) })
+                            }
                         }
                     }
                 }
@@ -692,9 +703,9 @@ private fun OnePickerPanelContent(
 private const val OnePickerAgentRowHeight = 44.0
 
 /**
- * ByteWorld addition: the server's primary agents (Build, Plan, …) as chips above the model list, so
- * one sheet offers both the agent and the model. Tapping a chip sends
- * [ModelPickerEvent.AgentPicked]; the sheet stays open and the tick follows the pick.
+ * ByteWorld: 模型列表顶部的「执行 Agent 分类」chips（OpenCode / WorkBuddy / TRAE CN / 豆包工作 / dsh，
+ * 对齐桌面统一任务选择器的执行器）。点一下发 [ModelPickerEvent.ExecutorPicked]：只改本地分类过滤，
+ * 模型列表按 [executorModels] 换成该 Agent 支持的模型；弹窗保持打开，选中态跟着切。
  */
 @Composable
 private fun OnePickerAgentRow(state: ModelPickerState, onEvent: (ModelPickerEvent) -> Unit) {
@@ -713,20 +724,20 @@ private fun OnePickerAgentRow(state: ModelPickerState, onEvent: (ModelPickerEven
             style = OpenCodeTextStyles.caption1,
             color = colors.tertiaryText,
         )
-        for (agent in state.agents) {
-            val selected = agent.id == state.currentAgentID
+        for (executor in ExecutorOptions) {
+            val selected = executor.id == state.executorID
             Box(
                 Modifier
-                    .testTag("picker-agent-${agent.id}")
+                    .testTag("picker-agent-${executor.id}")
                     .height(32.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(if (selected) colors.text else colors.groupedCanvas)
-                    .clickable { onEvent(ModelPickerEvent.AgentPicked(agent.id)) }
+                    .clickable { onEvent(ModelPickerEvent.ExecutorPicked(executor.id)) }
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    agent.displayName,
+                    executor.label,
                     style = OpenCodeTextStyles.footnote,
                     color = if (selected) colors.canvas else colors.text,
                     maxLines = 1,
