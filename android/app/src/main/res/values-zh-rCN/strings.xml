@@ -104,4 +104,14 @@
     <string name="app_server_form_hint_new">粘贴 `opencode pair --remote` 输出的链接进行配对，或使用 OpenCode 服务器运行时的地址和密码。用户名通常为 opencode。</string>
     <string name="app_server_form_hint_edit_paired">连接此服务器后将保存更改。此服务器已通过配对连接，密码是会话令牌；请扫描新的配对码，不要修改密码。</string>
     <string name="app_server_form_hint_edit">连接此服务器后将保存更改。</string>
+
+    <!-- ByteWorld 桌面配对（OpenTunnel） -->
+    <string name="bw_pair_button">配对 ByteWorld 桌面</string>
+    <string name="bw_pair_title">配对 ByteWorld 桌面</string>
+    <string name="bw_pair_description">在 btweditor-opencode 的 AI Chat 打开「手机端配对」，复制配对链接（或扫描二维码）。链接通过 OpenTunnel 公共服务到达你的电脑，且只能使用一次。</string>
+    <string name="bw_pair_link_label">配对链接或二维码内容</string>
+    <string name="bw_pair_link_placeholder">https://…opentunnel.xyz/auth/connect/…</string>
+    <string name="bw_pair_connect">配对并连接</string>
+    <string name="bw_pair_scan">扫码配对</string>
+    <string name="bw_pair_empty">请先粘贴配对链接</string>
 </resources>

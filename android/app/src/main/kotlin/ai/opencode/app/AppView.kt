@@ -178,6 +178,8 @@ fun AppView(store: StoreOf<AppFeature.State, AppFeature.Action>) {
     LaunchedEffect(store, clientTools) {
         store.send(AppFeature.Action.ClientTools(ClientToolsFeature.Action.ToolsChanged(clientTools)))
     }
+    // The ByteWorld desktop pairing sheet lives over the connection screen.
+    var byteWorldPairing by remember { mutableStateOf(false) }
     OpenCodeAppTheme {
         // Media's file viewer renders Markdown files with the transcript's renderer.
         TranscriptMediaProviders {
@@ -195,7 +197,7 @@ fun AppView(store: StoreOf<AppFeature.State, AppFeature.Action>) {
                     MediaView { HomeView(home) }
                 }
             } else if (!showsResonance) {
-                ConnectionView(store)
+                ConnectionView(store, onByteWorldPairing = { byteWorldPairing = true })
             }
             // The first run's onboarding, over the app while its first pairing lands: one view
             // from Scan to Connected, so the field never restarts.
@@ -211,6 +213,19 @@ fun AppView(store: StoreOf<AppFeature.State, AppFeature.Action>) {
             if (isEditingServer) ServerFormSheet(store)
             // The onboarding draws its own scanner, pairing prompt and pairing errors.
             if (isScanning && !showsResonance) PairingScannerPresenter(store)
+            if (byteWorldPairing && !hasHome && !showsResonance) {
+                ByteWorldPairingSheet(
+                    onDismiss = { byteWorldPairing = false },
+                    onScan = {
+                        byteWorldPairing = false
+                        store.send(AppFeature.Action.ScanPairingCodeTapped)
+                    },
+                    onPair = { text ->
+                        byteWorldPairing = false
+                        store.send(AppFeature.Action.PairingCodeScanned(text))
+                    },
+                )
+            }
             AppAlerts(store, showsResonance)
         }
         }
@@ -301,7 +316,7 @@ private fun isAccessibilitySize(): Boolean = LocalDensity.current.fontScale > 1.
 
 /** The saved servers, pairing and the manual form. */
 @Composable
-private fun ConnectionView(store: StoreOf<AppFeature.State, AppFeature.Action>) {
+private fun ConnectionView(store: StoreOf<AppFeature.State, AppFeature.Action>, onByteWorldPairing: () -> Unit) {
     val savedServers by store.observe { it.savedServers.value }
     val errorMessage by store.observe { it.errorMessage }
     val errorAttempt by store.observe { it.errorContext?.attempt }
@@ -353,13 +368,13 @@ private fun ConnectionView(store: StoreOf<AppFeature.State, AppFeature.Action>) 
                     ) {
                         intro()
                         SavedServerList(store, savedServers)
-                        if (accessibilitySize) PairingActionsButtons(store)
+                        if (accessibilitySize) PairingActionsButtons(store, onByteWorldPairing)
                     }
                 }
                 if (!accessibilitySize) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                         Box(Modifier.widthIn(max = COLUMN_WIDTH).padding(horizontal = 24.dp).padding(top = 12.dp, bottom = 16.dp)) {
-                            PairingActionsButtons(store)
+                            PairingActionsButtons(store, onByteWorldPairing)
                         }
                     }
                 }
@@ -372,21 +387,32 @@ private val COLUMN_WIDTH = 520.dp
 
 /** Peer pairing actions share one shape; prominence is carried by the fill alone. */
 @Composable
-private fun PairingActionsButtons(store: StoreOf<AppFeature.State, AppFeature.Action>) {
+private fun PairingActionsButtons(store: StoreOf<AppFeature.State, AppFeature.Action>, onByteWorldPairing: () -> Unit) {
     val progress by store.observe { it.connectionProgressLabel }
     val colors = OpenCodeTheme.colors
-    PairingActionButton(
-        onClick = { store.send(AppFeature.Action.AddServerFlowTapped) },
-        enabled = progress == null,
-        container = colors.text,
-        content = colors.canvas,
-    ) {
-        if (progress != null) {
-            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.canvas)
-            Spacer(Modifier.width(10.dp))
-            Text(progress!!, style = PairingActionLabel)
-        } else {
-            Text(stringResource(SettingsR.string.settings_servers_add_server), style = PairingActionLabel, textAlign = TextAlign.Center)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        PairingActionButton(
+            onClick = { store.send(AppFeature.Action.AddServerFlowTapped) },
+            enabled = progress == null,
+            container = colors.text,
+            content = colors.canvas,
+        ) {
+            if (progress != null) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.canvas)
+                Spacer(Modifier.width(10.dp))
+                Text(progress!!, style = PairingActionLabel)
+            } else {
+                Text(stringResource(SettingsR.string.settings_servers_add_server), style = PairingActionLabel, textAlign = TextAlign.Center)
+            }
+        }
+        PairingActionButton(
+            onClick = onByteWorldPairing,
+            enabled = progress == null,
+            container = OpenCodeSurfaces.neutralFill,
+            content = colors.text,
+            border = OpenCodeSurfaces.border,
+        ) {
+            Text(stringResource(R.string.bw_pair_button), style = PairingActionLabel, textAlign = TextAlign.Center)
         }
     }
 }

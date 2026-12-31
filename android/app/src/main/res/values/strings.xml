@@ -106,4 +106,14 @@
     <string name="app_server_form_hint_new">Paste the link `opencode pair --remote` prints to pair, or use the address and password your OpenCode server runs with. The username is usually opencode.</string>
     <string name="app_server_form_hint_edit_paired">Changes are saved once this server connects. This server was paired, so its password is a session token; scan a new pairing code instead of changing it.</string>
     <string name="app_server_form_hint_edit">Changes are saved once this server connects.</string>
+
+    <!-- ByteWorld desktop pairing (OpenTunnel) -->
+    <string name="bw_pair_button">Pair ByteWorld Desktop</string>
+    <string name="bw_pair_title">Pair ByteWorld Desktop</string>
+    <string name="bw_pair_description">In btweditor-opencode’s AI Chat, open Mobile Pairing and copy the pairing link (or scan its QR code). The link reaches your computer through the OpenTunnel public service and works once.</string>
+    <string name="bw_pair_link_label">Pairing link or QR text</string>
+    <string name="bw_pair_link_placeholder">https://…opentunnel.xyz/auth/connect/…</string>
+    <string name="bw_pair_connect">Pair &amp; Connect</string>
+    <string name="bw_pair_scan">Scan QR Code</string>
+    <string name="bw_pair_empty">Paste the pairing link first</string>
 </resources>
