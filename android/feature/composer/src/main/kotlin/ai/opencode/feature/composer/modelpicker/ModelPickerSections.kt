@@ -151,7 +151,8 @@ data class ModelPickerState(
 
     val isFilteringModels: Boolean get() = modelFilter.trim { it == ' ' || it == '\t' }.isNotEmpty()
 
-    val filteredModels: List<OpenCodeModel> get() = ModelSearch.rank(pickerModels, modelFilter, favoriteModelIDs)
+    /** ByteWorld: 搜索/收藏/最近等所有模型列表也统一按「执行 Agent 分类」过滤，切分类即刷新。 */
+    val filteredModels: List<OpenCodeModel> get() = ModelSearch.rank(executorModels(executorID, pickerModels), modelFilter, favoriteModelIDs)
 
     val favoriteModels: List<OpenCodeModel> get() = filteredModels.filter { it.id in favoriteModelIDs }
 

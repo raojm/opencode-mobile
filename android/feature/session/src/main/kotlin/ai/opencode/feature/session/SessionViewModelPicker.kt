@@ -9,6 +9,7 @@ import ai.opencode.core.store.StoreOf
 import ai.opencode.core.store.observe
 import ai.opencode.feature.composer.modelpicker.ComposerFocusRestore
 import ai.opencode.feature.composer.modelpicker.ExecutorFilter
+import ai.opencode.feature.composer.modelpicker.executorModels
 import ai.opencode.feature.composer.modelpicker.ModelDisplayNames
 import ai.opencode.feature.composer.modelpicker.ModelListDetent
 import ai.opencode.feature.composer.modelpicker.ModelPickerEvent
@@ -109,12 +110,35 @@ internal fun modelPickerAction(event: ModelPickerEvent): SessionFeature.Action? 
  * ByteWorld: 执行 Agent 分类只改手机端的过滤状态（[ExecutorFilter]，不发给 OpenCode 服务）；
  * 其余事件照旧经 [modelPickerAction] 送进 SessionFeature。
  */
-internal fun dispatchPickerEvent(event: ModelPickerEvent, send: (SessionFeature.Action) -> Unit) {
+internal fun dispatchPickerEvent(event: ModelPickerEvent, store: StoreOf<SessionFeature.State, SessionFeature.Action>) {
     if (event is ModelPickerEvent.ExecutorPicked) {
-        ExecutorFilter.executorID = event.id
+        applyExecutorPick(event.id, store)
         return
     }
-    modelPickerAction(event)?.let(send)
+    modelPickerAction(event)?.let(store::send)
+}
+
+/**
+ * ByteWorld: 切执行 Agent 分类后，已选模型必须落在该 Agent 支持的模型清单里：
+ * - 旧分类的当前模型记入 [ExecutorFilter.lastModelByExecutor]，切回来能恢复；
+ * - 当前模型不在新分类的支持清单里 → 自动改选：上次该分类选的 → magpie 的 `auto/auto`（默认路由）→ 清单第一个；
+ * - 新分类没有独立清单（豆包工作 / dsh 只用默认模型）→ 模型保持不变。
+ */
+internal fun applyExecutorPick(id: String, store: StoreOf<SessionFeature.State, SessionFeature.Action>) {
+    val oldID = ExecutorFilter.executorID
+    val models = store.state.models
+    val ref = store.state.currentModel
+    val curModel = ref?.let { r -> models.firstOrNull { it.providerID == r.providerID && (it.key == r.id || it.modelID == r.id || it.id == r.id) } }
+    if (curModel != null) ExecutorFilter.lastModelByExecutor[oldID] = curModel.id
+    ExecutorFilter.executorID = id
+    val supported = executorModels(id, models)
+    if (supported.isEmpty() || ref == null) return
+    if (curModel != null && supported.any { it.id == curModel.id }) return
+    val remembered = ExecutorFilter.lastModelByExecutor[id]
+    val target = supported.firstOrNull { it.id == remembered }
+        ?: supported.firstOrNull { it.id == "magpie/auto/auto" }
+        ?: supported.first()
+    store.send(SessionFeature.Action.ModelPickedWithLevel(target, null))
 }
 
 /** What the picker's state is built from, observed narrowly so a streaming reply doesn't redraw it. */
@@ -162,7 +186,7 @@ internal fun rememberModelPickerState(store: StoreOf<SessionFeature.State, Sessi
 @Composable
 fun SessionModelPicker(store: StoreOf<SessionFeature.State, SessionFeature.Action>) {
     val state = rememberModelPickerState(store)
-    val onEvent: (ModelPickerEvent) -> Unit = { event -> dispatchPickerEvent(event, store::send) }
+    val onEvent: (ModelPickerEvent) -> Unit = { event -> dispatchPickerEvent(event, store) }
     // With the composer on screen the route opens One Picker out of it
     // ([SessionModelPickerOverlays]), so no sheet shows meanwhile.
     val panels = LocalSessionComposerHost.current?.modelPanels
@@ -462,7 +486,7 @@ internal fun SessionModelPickerOverlays(
         controller = panels.onePicker,
         ceiling = onePickerCeiling,
         liveComposer = panels.composerInSpace(),
-        onEvent = { event -> dispatchPickerEvent(event, store::send) },
+        onEvent = { event -> dispatchPickerEvent(event, store) },
         onHideKeyboard = host::dismissComposerKeyboard,
         onDismiss = panels::closeOnePicker,
         onPickModelAndClose = panels::pickOnePickerModel,

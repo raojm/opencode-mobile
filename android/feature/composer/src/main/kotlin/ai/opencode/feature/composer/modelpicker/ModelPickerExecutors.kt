@@ -40,4 +40,7 @@ fun executorModels(executorID: String?, models: List<OpenCodeModel>): List<OpenC
 /** 当前选中的执行 Agent 分类：进程内共享，切一次分类所有会话的模型弹窗都跟着用。 */
 object ExecutorFilter {
     var executorID: String by mutableStateOf("opencode")
+
+    /** 每个执行器上次选的模型（OpenCodeModel.id）：切回该执行器时恢复它，而不是又回到第一个。 */
+    val lastModelByExecutor: MutableMap<String, String> = mutableMapOf()
 }

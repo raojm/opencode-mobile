@@ -53,6 +53,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -703,18 +705,19 @@ private fun OnePickerPanelContent(
 private const val OnePickerAgentRowHeight = 44.0
 
 /**
- * ByteWorld: 模型列表顶部的「执行 Agent 分类」chips（OpenCode / WorkBuddy / TRAE CN / 豆包工作 / dsh，
- * 对齐桌面统一任务选择器的执行器）。点一下发 [ModelPickerEvent.ExecutorPicked]：只改本地分类过滤，
- * 模型列表按 [executorModels] 换成该 Agent 支持的模型；弹窗保持打开，选中态跟着切。
+ * ByteWorld: 模型列表顶部的「执行 Agent 分类」选择器（OpenCode / WorkBuddy / TRAE CN / 豆包工作 / dsh…）。
+ * 一个下拉按钮（当前执行器 + ▾），点开是竖排下拉列表——Agent 再多十几个也能滚动选完，不再横排挤 chips。
+ * 选中发 [ModelPickerEvent.ExecutorPicked]：模型列表按 [executorModels] 刷新成该 Agent 的模型。
  */
 @Composable
 private fun OnePickerAgentRow(state: ModelPickerState, onEvent: (ModelPickerEvent) -> Unit) {
     val colors = OpenCodeTheme.colors
+    val selected = ExecutorOptions.firstOrNull { it.id == state.executorID } ?: ExecutorOptions.first()
+    var expanded by remember { mutableStateOf(false) }
     Row(
         Modifier
             .fillMaxWidth()
             .height(OnePickerAgentRowHeight.dp)
-            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -724,24 +727,41 @@ private fun OnePickerAgentRow(state: ModelPickerState, onEvent: (ModelPickerEven
             style = OpenCodeTextStyles.caption1,
             color = colors.tertiaryText,
         )
-        for (executor in ExecutorOptions) {
-            val selected = executor.id == state.executorID
-            Box(
+        Box {
+            Row(
                 Modifier
-                    .testTag("picker-agent-${executor.id}")
+                    .testTag("picker-agent-dropdown")
                     .height(32.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(if (selected) colors.text else colors.groupedCanvas)
-                    .clickable { onEvent(ModelPickerEvent.ExecutorPicked(executor.id)) }
+                    .background(colors.groupedCanvas)
+                    .clickable { expanded = true }
                     .padding(horizontal = 12.dp),
-                contentAlignment = Alignment.Center,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    executor.label,
-                    style = OpenCodeTextStyles.footnote,
-                    color = if (selected) colors.canvas else colors.text,
-                    maxLines = 1,
-                )
+                Text(selected.label, style = OpenCodeTextStyles.footnote, color = colors.text, maxLines = 1)
+                Text("▾", style = OpenCodeTextStyles.footnote, color = colors.tertiaryText)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                for (executor in ExecutorOptions) {
+                    val current = executor.id == selected.id
+                    DropdownMenuItem(
+                        modifier = Modifier.testTag("picker-agent-${executor.id}"),
+                        text = {
+                            Text(
+                                executor.label,
+                                style = OpenCodeTextStyles.footnote,
+                                color = colors.text,
+                                maxLines = 1,
+                            )
+                        },
+                        trailingIcon = if (current) ({ Text("✓", style = OpenCodeTextStyles.footnote, color = colors.text) }) else null,
+                        onClick = {
+                            expanded = false
+                            if (!current) onEvent(ModelPickerEvent.ExecutorPicked(executor.id))
+                        },
+                    )
+                }
             }
         }
     }
