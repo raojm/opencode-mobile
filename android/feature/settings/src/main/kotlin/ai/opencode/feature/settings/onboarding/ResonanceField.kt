@@ -6,6 +6,7 @@ import ai.opencode.core.haptics.HapticsClient
 import ai.opencode.core.motion.rememberReduceMotion
 import ai.opencode.core.ui.OpenCodeTheme
 import android.graphics.RuntimeShader
+import android.os.Build
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Spacer
@@ -329,6 +330,10 @@ fun ResonanceFieldView(scene: ResonanceFieldScene, input: ResonanceFieldInput, m
             .fillMaxSize()
             .clearAndSetSemantics { }
             .drawWithCache {
+                // AGSL RuntimeShader is API 33+; older frameworks (e.g. TinyDroid API 30) skip the field.
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                    return@drawWithCache onDrawBehind { }
+                }
                 val ground = RuntimeShader(ResonanceGroundShaderSource)
                 val mark = RuntimeShader(ResonanceMarkShaderSource)
                 onDrawBehind {

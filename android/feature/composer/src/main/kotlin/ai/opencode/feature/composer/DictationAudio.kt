@@ -19,6 +19,7 @@ import android.media.AudioPlaybackConfiguration
 import android.media.AudioRecord
 import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -802,9 +803,11 @@ private object LiveDictationAudioEvents {
                 playing = now
             }
         }, main)
-        // A call taking the audio.
-        audioManager.addOnModeChangedListener(Executor(main::post)) { mode ->
-            if (isCallMode(mode)) handler(DictationAudioEvent.InterruptionBegan)
+        // A call taking the audio. addOnModeChangedListener is API 31+; older frameworks (TinyDroid API 30) skip it.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audioManager.addOnModeChangedListener(Executor(main::post)) { mode ->
+                if (isCallMode(mode)) handler(DictationAudioEvent.InterruptionBegan)
+            }
         }
         // Devices coming and going.
         audioManager.registerAudioDeviceCallback(object : AudioDeviceCallback() {

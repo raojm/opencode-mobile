@@ -38,7 +38,7 @@ private fun CommonExtension.configureCommon() {
     compileSdk {
         version = release(OpenCodeBuild.COMPILE_SDK) { minorApiLevel = OpenCodeBuild.COMPILE_SDK_MINOR }
     }
-    defaultConfig.minSdk = OpenCodeBuild.MIN_SDK
+    defaultConfig.minSdk = System.getenv("OPENCODE_MIN_SDK")?.trim()?.toIntOrNull() ?: OpenCodeBuild.MIN_SDK
     compileOptions.sourceCompatibility = JavaVersion.VERSION_17
     compileOptions.targetCompatibility = JavaVersion.VERSION_17
     buildFeatures.compose = true

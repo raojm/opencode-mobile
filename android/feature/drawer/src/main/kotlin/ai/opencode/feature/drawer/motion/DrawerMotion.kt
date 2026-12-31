@@ -203,6 +203,8 @@ object DrawerCorner {
 
     /** The window's bottom corner radius in px (0 on a square display). */
     fun displayRadiusPx(view: android.view.View): Int {
+        // WindowInsets.getRoundedCorner is API 31+; older frameworks (TinyDroid API 30) report none.
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S) return 0
         val insets = view.rootWindowInsets ?: return 0
         val left = insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)?.radius ?: 0
         val right = insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)?.radius ?: 0
