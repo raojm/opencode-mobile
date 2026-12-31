@@ -6,6 +6,7 @@ import ai.opencode.server.model.ModelVisibility
 import ai.opencode.server.model.ModelProviderGroup
 import ai.opencode.server.model.ModelSearch
 import ai.opencode.server.model.ModelVariant
+import ai.opencode.server.model.OpenCodeAutocompleteAgent
 import ai.opencode.server.model.OpenCodeModel
 import ai.opencode.server.model.OpenCodeModelRef
 import ai.opencode.server.model.model
@@ -100,6 +101,10 @@ data class ModelPickerState(
     val showsAllModels: Boolean = false,
     /** This server's remembered labels (`modelDisplayNamesByServer[server.persistenceID]`). */
     val modelDisplayNames: ModelDisplayNames = ModelDisplayNames(),
+    /** ByteWorld: the server's primary agents, listed as chips above the models. */
+    val agents: List<OpenCodeAutocompleteAgent> = emptyList(),
+    /** ByteWorld: the agent the composer shows; the chip row ticks it. */
+    val currentAgentID: String? = null,
 ) {
     /** Resolve a label without borrowing another provider's capabilities. */
     val currentModelName: String
@@ -237,6 +242,9 @@ sealed interface ModelPickerEvent {
 
     /** `.modelListClosed`: however the picker closed; clears its search. */
     data object ModelListClosed : ModelPickerEvent
+
+    /** ByteWorld: the agent chip row picked [id]; the picker stays open. */
+    data class AgentPicked(val id: String) : ModelPickerEvent
 
     /** `store.activePicker = nil` (Done, Cancel, swiped away). */
     data object Dismiss : ModelPickerEvent

@@ -207,4 +207,5 @@
     <string name="composer_model_list_full_description">全屏</string>
     <string name="composer_model_list_half_description">半屏</string>
     <string name="composer_model_favorite_description">收藏</string>
+    <string name="composer_agent_row_label">智能体</string>
 </resources>

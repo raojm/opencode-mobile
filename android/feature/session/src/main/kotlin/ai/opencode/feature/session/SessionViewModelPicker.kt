@@ -17,6 +17,7 @@ import ai.opencode.feature.composer.modelpicker.OnePickerGlassBackdrop
 import ai.opencode.feature.composer.modelpicker.OnePickerSheetHost
 import ai.opencode.feature.composer.modelpicker.OnePickerSimulation
 import ai.opencode.feature.composer.modelpicker.OnePickerSurface
+import ai.opencode.server.model.OpenCodeAutocompleteAgent
 import ai.opencode.server.model.OpenCodeModel
 import ai.opencode.server.model.OpenCodeModelRef
 import android.view.accessibility.AccessibilityManager
@@ -78,6 +79,8 @@ internal fun SessionFeature.State.modelPickerState(
     modelVisibility = modelVisibility,
     showsAllModels = showsAllModels,
     modelDisplayNames = displayNames[server.persistenceID] ?: ModelDisplayNames(),
+    agents = primaryAgents,
+    currentAgentID = currentAgentID,
 )
 
 /** The `SessionFeature` action a picker event stands for; null when none does. */
@@ -87,6 +90,7 @@ internal fun modelPickerAction(event: ModelPickerEvent): SessionFeature.Action? 
     is ModelPickerEvent.ModelLevelPicked -> SessionFeature.Action.ModelLevelPicked(event.model, event.level)
     is ModelPickerEvent.ModelRowLevelChanged -> SessionFeature.Action.ModelRowLevelChanged(event.model, event.level)
     is ModelPickerEvent.VariantPicked -> SessionFeature.Action.VariantPicked(event.variant)
+    is ModelPickerEvent.AgentPicked -> SessionFeature.Action.AgentPicked(event.id)
     is ModelPickerEvent.ToggleFavoriteModel -> SessionFeature.Action.ToggleFavoriteModel(event.model)
     is ModelPickerEvent.FilterChanged -> SessionFeature.Action.Binding(BindingAction.ModelFilter(event.text))
     // Never sent.
@@ -106,6 +110,8 @@ private data class PickerInputs(
     val modelsLoadError: String?,
     val showsAllModels: Boolean,
     val serverID: String,
+    val agents: List<OpenCodeAutocompleteAgent>,
+    val currentAgentID: String?,
 )
 
 /**
@@ -115,7 +121,7 @@ private data class PickerInputs(
 @Composable
 internal fun rememberModelPickerState(store: StoreOf<SessionFeature.State, SessionFeature.Action>): ModelPickerState {
     val inputs by store.observe {
-        PickerInputs(it.models, it.currentModel, it.modelFilter, it.isLoadingModels, it.modelsLoadError, it.showsAllModels, it.server.persistenceID)
+        PickerInputs(it.models, it.currentModel, it.modelFilter, it.isLoadingModels, it.modelsLoadError, it.showsAllModels, it.server.persistenceID, it.primaryAgents, it.currentAgentID)
     }
     val favorites by remember(store) { store.state.favoriteModelIDs.flow }.collectAsState(store.state.favoriteModelIDs.value)
     val recents by remember(store) { store.state.recentModelIDs.flow }.collectAsState(store.state.recentModelIDs.value)
@@ -123,7 +129,9 @@ internal fun rememberModelPickerState(store: StoreOf<SessionFeature.State, Sessi
     val visibility by remember(store) { store.state.modelVisibilityByServer.flow }.collectAsState(store.state.modelVisibilityByServer.value)
     val hideModels by remember(store) { store.state.hideModelsExperiment.flow }.collectAsState(store.state.hideModelsExperiment.value)
     val displayNames by remember(store) { store.state.modelDisplayNamesByServer.flow }.collectAsState(store.state.modelDisplayNamesByServer.value)
-    return remember(inputs, favorites, recents, variants, visibility, hideModels, displayNames) {
+    // A pick changes only the shared sessionAgents, which store.observe doesn't follow (see AgentButton).
+    val agentPicks by remember(store) { store.state.agentSelection.sessionAgents.flow }.collectAsState(store.state.sessionAgents)
+    return remember(inputs, favorites, recents, variants, visibility, hideModels, displayNames, agentPicks) {
         store.state.modelPickerState(favorites, recents, variants, displayNames)
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,7 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -610,13 +612,18 @@ private fun OnePickerPanelContent(
         val morph = morph()
         val currentHeight = maxHeight.value.toDouble()
         val bottomReserved = max(60.0, morph.composerControlsClearance)
-        val windowListHeight = max(0.0, currentHeight - 24 - bottomReserved)
+        // ByteWorld: the agent chip row (when the server listed primary agents) takes its height off the list.
+        val agentRowHeight = if (state.agents.isNotEmpty()) OnePickerAgentRowHeight else 0.0
+        val windowListHeight = max(0.0, currentHeight - 24 - bottomReserved - agentRowHeight)
         val layoutListHeight = morph.fixedListLayoutHeight ?: max(windowListHeight, 120.0)
         val curtain = morph.fixedListLayoutHeight != null && windowListHeight + 2 < layoutListHeight
         val fade = min(OnePickerTunables.EDGE_FADE, windowListHeight / 2)
 
         Column(Modifier.fillMaxSize()) {
             OnePickerGrabber(controller, isSheetFallback, finishInteractiveDrag)
+            if (state.agents.isNotEmpty()) {
+                OnePickerAgentRow(state, onEvent)
+            }
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -682,9 +689,55 @@ private fun OnePickerPanelContent(
     }
 }
 
+private const val OnePickerAgentRowHeight = 44.0
+
+/**
+ * ByteWorld addition: the server's primary agents (Build, Plan, …) as chips above the model list, so
+ * one sheet offers both the agent and the model. Tapping a chip sends
+ * [ModelPickerEvent.AgentPicked]; the sheet stays open and the tick follows the pick.
+ */
+@Composable
+private fun OnePickerAgentRow(state: ModelPickerState, onEvent: (ModelPickerEvent) -> Unit) {
+    val colors = OpenCodeTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(OnePickerAgentRowHeight.dp)
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.composer_agent_row_label),
+            style = OpenCodeTextStyles.caption1,
+            color = colors.tertiaryText,
+        )
+        for (agent in state.agents) {
+            val selected = agent.id == state.currentAgentID
+            Box(
+                Modifier
+                    .testTag("picker-agent-${agent.id}")
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (selected) colors.text else colors.groupedCanvas)
+                    .clickable { onEvent(ModelPickerEvent.AgentPicked(agent.id)) }
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    agent.displayName,
+                    style = OpenCodeTextStyles.footnote,
+                    color = if (selected) colors.canvas else colors.text,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
 /** Fades rows into the top/bottom edges when they overflow there. */
-private fun Modifier.onePickerEdgeFade(top: Boolean, bottom: Boolean, fade: Double): Modifier {
-    if ((!top && !bottom) || fade <= 0) return this
+private fun Modifier.onePickerEdgeFade(top: Boolean, bottom: Boolean, fade: Double): Modifier {    if ((!top && !bottom) || fade <= 0) return this
     return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
