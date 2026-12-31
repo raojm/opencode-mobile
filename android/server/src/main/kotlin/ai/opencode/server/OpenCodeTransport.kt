@@ -1,6 +1,8 @@
 package ai.opencode.server
 
+import ai.opencode.core.dependencies.AppContext
 import ai.opencode.core.dependencies.DependencyKey
+import ai.opencode.core.dependencies.dependency
 import ai.opencode.server.DiagnosticsInstrumentation.recordingDiagnostics
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -12,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The OkHttp client pools behind the live client. Read a pool where the call is made, never keep
@@ -25,6 +28,8 @@ class OpenCodeTransport private constructor(
      * finish on the old pool.
      */
     val reset: () -> Unit,
+    /** Deletes the catalog responses cached from any of `server`'s addresses. */
+    val evictCatalogs: suspend (server: OpenCodeServer) -> Unit = {},
 ) {
     class Pools(
         val request: OkHttpClient,
@@ -36,6 +41,7 @@ class OpenCodeTransport private constructor(
          * client.
          */
         val media: OkHttpClient = request,
+        val catalog: OkHttpClient = request,
     )
 
     /** Fixed pools that never reset. */
@@ -45,20 +51,30 @@ class OpenCodeTransport private constructor(
         longPoll: OkHttpClient,
         eventStream: OkHttpClient,
         media: OkHttpClient = request,
-    ) : this(Pools(request, measuredRequest, longPoll, eventStream, media))
+        evictCatalogs: suspend (server: OpenCodeServer) -> Unit = {},
+    ) : this(Pools(request, measuredRequest, longPoll, eventStream, media), evictCatalogs)
 
-    constructor(pools: Pools) : this(current = { pools }, reset = {})
+    constructor(pools: Pools, evictCatalogs: suspend (server: OpenCodeServer) -> Unit = {}) :
+        this(current = { pools }, reset = {}, evictCatalogs = evictCatalogs)
 
-    constructor(rotating: RotatingPools) : this(current = { rotating.current }, reset = { rotating.reset() })
+    constructor(rotating: RotatingPools) : this(
+        current = { rotating.current },
+        reset = { rotating.reset() },
+        evictCatalogs = { rotating.evictCatalogs(it) },
+    )
 
     val request: OkHttpClient get() = current().request
     val measuredRequest: OkHttpClient get() = current().measuredRequest
     val longPoll: OkHttpClient get() = current().longPoll
     val eventStream: OkHttpClient get() = current().eventStream
     val media: OkHttpClient get() = current().media
+    internal val catalog: OkHttpClient get() = current().catalog
 
     companion object Key : DependencyKey<OpenCodeTransport> {
-        override val liveValue: OpenCodeTransport by lazy { OpenCodeTransport(RotatingPools { pools(TransportSecurity.interceptor) }) }
+        override val liveValue: OpenCodeTransport by lazy {
+            val cache = DeferredCatalogCache { runCatching { dependency(AppContext).cacheDir }.getOrNull() }
+            OpenCodeTransport(RotatingPools(cache) { pools(TransportSecurity.interceptor) })
+        }
 
         /**
          * Fresh pools (their own dispatcher and connection pool), each request first passing
@@ -118,11 +134,28 @@ class OpenCodeTransport private constructor(
  * The live pools, swapped on [reset]. A retired pool lets its calls finish: a cancelled POST is
  * never retried or reconciled.
  */
-class RotatingPools(private val make: () -> OpenCodeTransport.Pools) {
+class RotatingPools internal constructor(
+    private val cache: DeferredCatalogCache?,
+    private val make: () -> OpenCodeTransport.Pools,
+) {
+    constructor(make: () -> OpenCodeTransport.Pools) : this(null, make)
+
     private val lock = Any()
     private var pools: OpenCodeTransport.Pools = make()
 
-    val current: OpenCodeTransport.Pools get() = synchronized(lock) { pools }
+    val current: OpenCodeTransport.Pools get() = synchronized(lock) {
+        if (cache != null && pools.catalog.cache == null) {
+            cache.attach(pools.catalog)?.let { catalog ->
+                pools = with(pools) { OpenCodeTransport.Pools(request, measuredRequest, longPoll, eventStream, media, catalog) }
+            }
+        }
+        pools
+    }
+
+    internal suspend fun evictCatalogs(server: OpenCodeServer) {
+        val cache = cache ?: return
+        withContext(Dispatchers.IO) { cache.open()?.evict(server) }
+    }
 
     fun reset() {
         val fresh = make()
@@ -135,7 +168,7 @@ class RotatingPools(private val make: () -> OpenCodeTransport.Pools) {
             delay(retireDelay)
             // Closes the retired pools' idle sockets; calls in flight finish. Retired clients stay
             // usable, since a call's WebRTC signalling client keeps one for its lifetime.
-            val clients = listOf(retired.request, retired.measuredRequest, retired.longPoll, retired.eventStream, retired.media)
+            val clients = listOf(retired.request, retired.measuredRequest, retired.longPoll, retired.eventStream, retired.media, retired.catalog)
             for (client in clients) client.connectionPool.evictAll()
         }
     }

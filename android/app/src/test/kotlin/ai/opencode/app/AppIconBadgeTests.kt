@@ -9,6 +9,7 @@ import ai.opencode.feature.system.share.ShareConversation
 import ai.opencode.server.OpenCodeClient
 import ai.opencode.server.OpenCodeClientError
 import ai.opencode.server.OpenCodeServer
+import ai.opencode.server.OpenCodeTransport
 import ai.opencode.server.ServerSharedKeys
 import ai.opencode.server.model.OpenCodeHomeSnapshot
 import kotlinx.coroutines.test.runTest
@@ -29,6 +30,7 @@ class AppIconBadgeTests {
     class Forgotten {
         val notifications = Locked<List<String>>(emptyList())
         val system = Locked<List<String>>(emptyList())
+        val catalogs = Locked<List<String>>(emptyList())
     }
 
     private fun DependencyValues.Builder.forgetting(forgotten: Forgotten) {
@@ -42,6 +44,10 @@ class AppIconBadgeTests {
             publish = system.publish,
             removeServer = { key -> forgotten.system.update { it + key } },
         )
+        val client = OpenCodeTransport.testValue.request
+        this[OpenCodeTransport] = OpenCodeTransport(client, client, client, client, evictCatalogs = { server ->
+            forgotten.catalogs.update { it + server.persistenceID }
+        })
     }
 
     @Test
@@ -54,6 +60,7 @@ class AppIconBadgeTests {
         store.send(AppFeature.Action.ServerDeleted(saved))
         store.finish()
         assertEquals(listOf(saved.persistenceID), forgotten.notifications.value)
+        assertEquals(listOf(saved.persistenceID), forgotten.catalogs.value)
     }
 
     @Test
@@ -77,6 +84,7 @@ class AppIconBadgeTests {
         store.finish()
         assertEquals(listOf(repaired), savedServers)
         assertEquals(listOf(old.persistenceID), forgotten.notifications.value)
+        assertEquals(listOf(old.persistenceID), forgotten.catalogs.value)
         assertEquals(listOf(ShareConversation.serverKey(old.persistenceID)), forgotten.system.value)
     }
 
@@ -107,9 +115,10 @@ class AppIconBadgeTests {
         store.receiveCase<AppFeature.Action.HealthResponse>()
         store.receiveCase<AppFeature.Action.HomeResponse>()
         store.skipReceivedActions()
-        eventually { forgotten.notifications.value.isNotEmpty() }
+        eventually { forgotten.notifications.value.isNotEmpty() && forgotten.catalogs.value.isNotEmpty() }
         assertNotEquals(original.persistenceID, savedServer?.persistenceID)
         assertEquals(listOf(original.persistenceID), forgotten.notifications.value)
+        assertEquals(listOf(original.persistenceID), forgotten.catalogs.value)
     }
 
     @Test
@@ -126,5 +135,6 @@ class AppIconBadgeTests {
         // The original is still the saved server under its own identity.
         assertEquals(original, savedServer)
         assertTrue(forgotten.notifications.value.isEmpty())
+        assertTrue(forgotten.catalogs.value.isEmpty())
     }
 }

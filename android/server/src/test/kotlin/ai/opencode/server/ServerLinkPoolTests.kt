@@ -23,12 +23,24 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.Cache
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -394,6 +406,284 @@ class ServerLinkPoolTests {
             assertEquals(1, fixture.requests.size)
         } finally {
             fixture.close()
+        }
+    }
+
+    private class CatalogServer : AutoCloseable {
+        val http = MockWebServer()
+        @Volatile var cacheControl = "private, no-cache"
+        @Volatile var vary = "Accept-Encoding, Authorization, X-OpenCode-Directory, X-Proxy-Key"
+        @Volatile var tagged = true
+        @Volatile var redirect: String? = null
+        @Volatile var body = """[{"id":"p1"}]"""
+        val seen = CopyOnWriteArrayList<Pair<Int, RecordedRequest>>()
+
+        init {
+            http.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.path == redirect) {
+                        seen += 302 to request
+                        return MockResponse().setResponseCode(302).addHeader("Location", "/moved").addHeader("Cache-Control", "max-age=3600")
+                    }
+                    val tag = "W/\"${body.hashCode()}\""
+                    val response = MockResponse().addHeader("Cache-Control", cacheControl)
+                        .addHeader("Vary", vary)
+                        .addHeader("Set-Cookie", "session=cookie-secret")
+                    if (tagged) response.addHeader("ETag", tag)
+                    val fresh = tagged && request.getHeader("If-None-Match") == tag
+                    seen += (if (fresh) 304 else 200) to request
+                    return if (fresh) response.setResponseCode(304) else response.addHeader("Content-Type", "application/json").setBody(body)
+                }
+            }
+            http.start()
+        }
+
+        val server get() = OpenCodeServer(url = "http://127.0.0.1:${http.port}", username = "user", password = "secret")
+        val statuses get() = seen.map { it.first }
+
+        override fun close() = http.close()
+    }
+
+    private fun withCatalogCache(block: suspend (RotatingPools, Cache, File) -> Unit) = runBlocking {
+        val directory = Files.createTempDirectory("catalog").toFile()
+        val pools = RotatingPools(DeferredCatalogCache { directory }) { OpenCodeTransport.pools(TestNetworkBlock.interceptor) }
+        val cache = pools.current.catalog.cache!!
+        try {
+            withDependenciesSuspending({ this[OpenCodeTransport] = OpenCodeTransport(pools) }) { block(pools, cache, directory) }
+        } finally {
+            cache.close()
+            directory.deleteRecursively()
+        }
+    }
+
+    private suspend fun read(server: OpenCodeServer, path: String = "/api/project") = perform(path, server = server).data.decodeToString()
+
+    private fun stored(cache: Cache, directory: File): String {
+        cache.flush()
+        return directory.walkTopDown().filter { it.isFile }.joinToString("\n") { it.readText() }
+    }
+
+    private fun assertNoSecrets(stored: String, server: OpenCodeServer) {
+        for (secret in listOf(server.basicAuthorization!!.removePrefix("Basic "), "Authorization", "proxy-secret", "Set-Cookie", "cookie-secret")) {
+            assertFalse(secret, stored.contains(secret, ignoreCase = true))
+        }
+    }
+
+    private fun proxied(server: OpenCodeServer) = server.copy(headers = listOf(OpenCodeServer.Header("X-Proxy-Key", "proxy-secret")))
+
+    @Test fun transportPoolsAttachDedicatedResponseCacheAndKeepMediaUncached() = withCatalogCache { pools, cache, directory ->
+        assertEquals(File(directory, "http-cache"), cache.directory)
+        assertEquals(64L * 1024 * 1024, cache.maxSize())
+        pools.reset()
+        assertSame(cache, pools.current.catalog.cache)
+        for (client in listOf(pools.current.request, pools.current.measuredRequest, pools.current.longPoll, pools.current.eventStream, pools.current.media)) {
+            assertNull(client.cache)
+        }
+        assertNull(OpenCodeTransport.testValue.catalog.cache)
+    }
+
+    @Test fun theCatalogCacheOpensOnceItsDirectoryIsKnown() {
+        val directory = Files.createTempDirectory("catalog").toFile()
+        var known: File? = null
+        val pools = RotatingPools(DeferredCatalogCache { known }) { OpenCodeTransport.pools(TestNetworkBlock.interceptor) }
+        try {
+            assertNull(pools.current.catalog.cache)
+            known = directory
+            val cache = pools.current.catalog.cache
+            assertEquals(File(directory, "http-cache"), cache?.directory)
+            pools.reset()
+            assertSame(cache, pools.current.catalog.cache)
+            cache?.close()
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun catalogReadsRevalidateAcrossPoolResets() = withCatalogCache { pools, _, _ ->
+        CatalogServer().use { catalog ->
+            for (route in CatalogRoute.entries) {
+                catalog.seen.clear()
+                assertEquals(catalog.body, read(catalog.server, route.path))
+                pools.reset()
+                assertEquals(catalog.body, read(catalog.server, route.path))
+                assertEquals(route.path, listOf(200, 304), catalog.statuses)
+            }
+            catalog.body = """[{"id":"p2"}]"""
+            assertEquals(catalog.body, read(catalog.server))
+            assertEquals(catalog.body, read(catalog.server))
+            assertEquals(listOf(200, 304, 200, 304), catalog.statuses)
+            assertTrue(catalog.seen.all { it.second.getHeader("Authorization") == catalog.server.basicAuthorization })
+            assertTrue(catalog.seen.all { it.second.getHeader("X-OpenCode-Cache-Scope") == null })
+        }
+        assertEquals(listOf("/api/config/shell", "/api/skill", "/api/project", "/api/location"), CatalogRoute.entries.map { it.path })
+    }
+
+    @Test fun catalogsThatCanCarryConfiguredSecretsAreNotStored() = withCatalogCache { _, cache, directory ->
+        CatalogServer().use { catalog ->
+            catalog.body = """[{"settings":{"apiKey":"configured-secret"}}]"""
+            val routes = listOf("/api/config", "/api/provider", "/api/model", "/api/agent")
+            for (route in routes) {
+                catalog.seen.clear()
+                assertNull(route, CatalogRoute.of("GET", route))
+                repeat(2) { assertEquals(catalog.body, read(catalog.server, route)) }
+                assertEquals(route, listOf(200, 200), catalog.statuses)
+            }
+            assertEquals(0L, cache.size())
+            assertFalse(cache.urls().hasNext())
+            val stored = stored(cache, directory)
+            for (text in routes + "configured-secret") assertFalse(text, stored.contains(text))
+        }
+    }
+
+    @Test fun evictingAServerDropsItsCatalogsFromEveryAddressAndKeepsOthers() = withCatalogCache { pools, cache, directory ->
+        CatalogServer().use { primary ->
+            CatalogServer().use { alternate ->
+                CatalogServer().use { other ->
+                    other.body = """[{"id":"other"}]"""
+                    val removed = primary.server.copy(alternateURLs = listOf(alternate.server.url))
+                    read(removed)
+                    perform("/api/skill", query = listOf("location[directory]" to "/work"), server = removed.at(alternate.server.url))
+                    read(other.server)
+                    assertEquals(3, cache.urls().asSequence().count())
+
+                    pools.reset()
+                    OpenCodeTransport(pools).evictCatalogs(removed)
+
+                    assertEquals(listOf("${other.server.url}/api/project"), cache.urls().asSequence().toList())
+                    val stored = stored(cache, directory)
+                    assertFalse(stored.contains(primary.body))
+                    assertTrue(stored.contains(other.body))
+                    read(removed)
+                    read(other.server)
+                    assertEquals(listOf(200, 200), primary.statuses)
+                    assertEquals(listOf(200, 304), other.statuses)
+                }
+            }
+        }
+    }
+
+    @Test fun evictingAServerReachesCatalogsStoredBeforeThisLaunch() {
+        val directory = Files.createTempDirectory("catalog").toFile()
+        fun launch() = RotatingPools(DeferredCatalogCache { directory }) { OpenCodeTransport.pools(TestNetworkBlock.interceptor) }
+        try {
+            CatalogServer().use { catalog ->
+                runBlocking {
+                    val earlier = launch()
+                    withDependenciesSuspending({ this[OpenCodeTransport] = OpenCodeTransport(earlier) }) { read(catalog.server) }
+                    assertTrue(earlier.current.catalog.cache!!.size() > 0)
+                    earlier.current.catalog.cache!!.close()
+
+                    val later = launch()
+                    OpenCodeTransport(later).evictCatalogs(catalog.server)
+                    assertEquals(0L, later.current.catalog.cache!!.size())
+                    later.current.catalog.cache!!.close()
+                }
+            }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun onlyTaggedCatalogReadsAreStored() = withCatalogCache { _, cache, _ ->
+        CatalogServer().use { catalog ->
+            repeat(2) { read(catalog.server, "/api/session") }
+            repeat(2) { perform("/api/project", method = "PATCH", server = catalog.server) }
+            catalog.tagged = false
+            repeat(2) { read(catalog.server) }
+            catalog.tagged = true
+            catalog.cacheControl = "no-store"
+            repeat(2) { read(catalog.server) }
+            catalog.cacheControl = "private, no-cache"
+            for (vary in listOf("*", "Accept-Encoding, *")) {
+                catalog.vary = vary
+                repeat(2) { read(catalog.server) }
+            }
+            assertEquals(List(12) { 200 }, catalog.statuses)
+            assertEquals(0L, cache.size())
+
+            catalog.seen.clear()
+            catalog.vary = "Accept-Encoding"
+            catalog.cacheControl = "max-age=3600"
+            repeat(2) { read(catalog.server) }
+            assertEquals("Every read still asks the server", listOf(200, 304), catalog.statuses)
+        }
+    }
+
+    @Test fun cachedCatalogsStayWithTheirServerAndKeepNoCredentials() = withCatalogCache { _, cache, directory ->
+        CatalogServer().use { one ->
+            CatalogServer().use { two ->
+                two.body = """[{"id":"other"}]"""
+                read(one.server)
+                assertEquals(two.body, read(two.server))
+                assertEquals(one.body, read(one.server))
+                assertEquals(listOf(200, 304), one.statuses)
+                assertEquals(listOf(200), two.statuses)
+            }
+            one.seen.clear()
+            val proxied = proxied(one.server)
+            read(one.server.copy(password = "changed"))
+            read(proxied)
+            read(proxied)
+            assertEquals(listOf(200, 200, 304), one.statuses)
+            val stored = stored(cache, directory)
+            assertTrue(stored.contains("/api/project"))
+            assertNoSecrets(stored, one.server)
+        }
+    }
+
+    @Test fun aRevalidationThatRefusesStorageEvictsTheEntryAndKeepsNoCredentials() = withCatalogCache { pools, cache, directory ->
+        CatalogServer().use { catalog ->
+            val server = proxied(catalog.server)
+            var seen: Response? = null
+            val watched = pools.current.catalog.newBuilder().addInterceptor { chain -> chain.proceed(chain.request()).also { seen = it.networkResponse } }.build()
+            val transport = OpenCodeTransport(with(pools.current) { OpenCodeTransport.Pools(request, measuredRequest, longPoll, eventStream, media, watched) })
+            withDependenciesSuspending({ this[OpenCodeTransport] = transport }) {
+                val refusals = listOf(
+                    "no-store" to "Authorization, X-Proxy-Key",
+                    "no-store" to "*",
+                    "private, no-cache" to "*",
+                    "private, no-cache" to "Authorization, X-Proxy-Key, *",
+                )
+                for ((cacheControl, vary) in refusals) {
+                    catalog.seen.clear()
+                    read(server)
+                    assertTrue(cache.size() > 0)
+                    catalog.cacheControl = cacheControl
+                    catalog.vary = vary
+                    assertEquals(catalog.body, read(server))
+                    assertEquals("X-OpenCode-Cache-Scope", seen?.header("Vary"))
+                    assertNull(seen?.header("Set-Cookie"))
+                    assertEquals(0L, cache.size())
+                    assertNoSecrets(stored(cache, directory), server)
+                    catalog.cacheControl = "private, no-cache"
+                    catalog.vary = "Authorization, X-Proxy-Key"
+                    read(server)
+                    assertEquals("$cacheControl / $vary", listOf(200, 304, 200), catalog.statuses)
+                    cache.evictAll()
+                }
+            }
+        }
+    }
+
+    @Test fun untaggedRequestsCannotBorrowACachedScope() = withCatalogCache { pools, cache, directory ->
+        CatalogServer().use { catalog ->
+            read(catalog.server)
+            val scope = Regex("[0-9a-f]{64}").find(stored(cache, directory))!!.value
+            val forged = catalog.server.authorize(Request.Builder().url("${catalog.server.url}/api/project"))
+                .header("X-OpenCode-Cache-Scope", scope).build()
+            pools.current.catalog.newCall(forged).execute().use { it.body.bytes() }
+            assertNull(catalog.seen.last().second.getHeader("X-OpenCode-Cache-Scope"))
+            read(catalog.server)
+            assertEquals(listOf(200, 200, 304), catalog.statuses)
+        }
+    }
+
+    @Test fun redirectedCatalogReadsAreNotStored() = withCatalogCache { _, cache, _ ->
+        CatalogServer().use { catalog ->
+            catalog.redirect = "/api/project"
+            repeat(2) { read(catalog.server) }
+            assertEquals(listOf(302, 200, 302, 200), catalog.statuses)
+            assertEquals(0L, cache.size())
         }
     }
 }
