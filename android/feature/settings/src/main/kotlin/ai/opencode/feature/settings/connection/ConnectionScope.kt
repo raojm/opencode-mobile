@@ -41,6 +41,8 @@ import kotlin.math.sqrt
  */
 @Composable
 fun ConnectionScopeView(monitor: ConnectionMonitor, isHidden: Boolean, modifier: Modifier = Modifier) {
+    // TinyDroid/Android 11 (API 30)：RuntimeShader 需要 API 33，低版本不渲染此装饰视图，避免设置页崩溃。
+    if (android.os.Build.VERSION.SDK_INT < 33) return
     val reduceMotion = rememberReduceMotion()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val isPaused = isHidden || !lifecycle.isAtLeast(Lifecycle.State.RESUMED)
