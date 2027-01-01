@@ -182,6 +182,11 @@ fun AppView(store: StoreOf<AppFeature.State, AppFeature.Action>) {
     var byteWorldPairing by remember { mutableStateOf(false) }
     // ByteWorld: 手机端统一任务页（桌面 mobile_gateway；悬浮「任务」入口 + 全屏任务页）。
     var byteWorldTasks by remember { mutableStateOf(false) }
+    // ByteWorld: 配对引导页/设置页的「输入 6 位配对码」入口通过该钩子打开任务页。
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        ai.opencode.core.byteworld.ByteWorldTasksEntry.onOpen = { byteWorldTasks = true }
+        onDispose { ai.opencode.core.byteworld.ByteWorldTasksEntry.onOpen = null }
+    }
     OpenCodeAppTheme {
         // Media's file viewer renders Markdown files with the transcript's renderer.
         TranscriptMediaProviders {
@@ -233,7 +238,7 @@ fun AppView(store: StoreOf<AppFeature.State, AppFeature.Action>) {
             Box(Modifier.fillMaxSize()) {
                 if (byteWorldTasks) {
                     ByteWorldTasksScreen(onClose = { byteWorldTasks = false })
-                } else {
+                } else if (!showsResonance) {
                     Text(
                         "任务",
                         color = androidx.compose.ui.graphics.Color.White,

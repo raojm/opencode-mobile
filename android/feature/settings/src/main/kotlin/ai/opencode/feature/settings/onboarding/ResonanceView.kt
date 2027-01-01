@@ -331,6 +331,7 @@ private fun ResonanceOnboardingPage(
                 symbol = SFSymbol.QrcodeViewfinder,
             )
             ResonanceQuietButton(stringResource(R.string.settings_resonance_add_manually), palette, onClick = { send(ResonanceFeature.Action.AddManuallyTapped) })
+            ResonanceQuietButton("输入 6 位配对码", palette, onClick = { ai.opencode.core.byteworld.ByteWorldTasksEntry.open() })
         }
     }
     val cancel = stringResource(CoreR.string.common_cancel)
@@ -364,6 +365,7 @@ private fun ResonanceOnboardingPage(
                     symbol = SFSymbol.QrcodeViewfinder,
                 )
                 ResonanceQuietButton(stringResource(R.string.settings_resonance_add_manually), palette, onClick = { send(ResonanceFeature.Action.AddManuallyTapped) })
+            ResonanceQuietButton("输入 6 位配对码", palette, onClick = { ai.opencode.core.byteworld.ByteWorldTasksEntry.open() })
             },
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
