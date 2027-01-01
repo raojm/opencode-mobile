@@ -235,6 +235,8 @@ private fun TaskDetail(
                         Text("结果：", fontSize = 12.sp, color = muted, fontWeight = FontWeight.SemiBold)
                         Text(turn.resultText, fontSize = 14.sp, color = fg)
                     }
+                    Spacer(Modifier.height(6.dp))
+                    Text("执行 Agent：${turn.executorLabel} · 模型：${turn.modelLabel}", fontSize = 11.sp, color = muted)
                     if (turn.busy) {
                         Spacer(Modifier.height(8.dp))
                         Text("取消任务", fontSize = 13.sp, color = Color(0xFFB3261E), modifier = Modifier.clickable {
