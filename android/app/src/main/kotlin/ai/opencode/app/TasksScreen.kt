@@ -423,7 +423,10 @@ private fun EventRow(ev: TaskEvent) {
 /** 模型全名：provider/id（id 已带 provider 前缀时不再重复拼）。 */
 private fun GatewayModel.fullId(): String = if (provider.isBlank() || id.startsWith("$provider/")) id else "$provider/$id"
 
-/** 切到某个 Agent 时的默认模型：优先 0.00x 免费模型，其次清单第一个；opencode 走手填默认 magpie/auto/auto。 */
+/**
+ * 切到某个 Agent 时的默认模型：优先 0.00x 免费模型，其次清单第一个（桌面已把豆包工作账号默认模型排在最前）；
+ * defaultOnly 执行器传空串走桌面默认模型；opencode 走手填默认 magpie/auto/auto。
+ */
 private fun GatewayExecutor.defaultModelId(): String {
     if (defaultOnly) return ""
     val m = models.firstOrNull { it.cost.isNotBlank() && it.cost.trim().startsWith("0.00") } ?: models.firstOrNull()
@@ -499,6 +502,15 @@ private fun DispatchComposer(
                         }.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                     DropdownMenu(expanded = modelMenu, onDismissRequest = { modelMenu = false }, modifier = Modifier.heightIn(max = 420.dp)) {
+                        // 桌面侧每个 Agent 都有「默认模型」（模型留空 = 由该 Agent 用当前账号/配置的默认模型启动），
+                        // 放在清单最上方，选了具体模型后也能切回默认。
+                        if (currentExec.source == "desktop") {
+                            DropdownMenuItem(text = { Text("默认模型" + if (model.isBlank()) "  ✓" else "", fontSize = 13.sp) }, onClick = {
+                                modelMenu = false
+                                model = ""
+                                onExecModelChanged?.invoke(exec to model)
+                            })
+                        }
                         for (m in currentExec.models) {
                             val mid = m.fullId()
                             val label = buildString {
