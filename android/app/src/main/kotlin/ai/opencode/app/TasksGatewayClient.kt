@@ -134,6 +134,36 @@ object TasksGatewayClient {
         }.onFailure { lastError = it.toString() }.getOrDefault(false)
     }
 
+    /** 局域网发现 + 兑换：UDP 广播 6 位配对码到 48321 → 桌面回端口 → http://<来源IP>:<端口>/api/mobile/pair/claim 兑换 url+token。 */
+    fun discoverAndClaim(code: String): Boolean = io {
+        runCatching {
+            val clean = code.trim()
+            if (clean.length != 6 || clean.any { !it.isDigit() }) { lastError = "配对码应为 6 位数字"; return@runCatching false }
+            val sock = java.net.DatagramSocket()
+            sock.soTimeout = 400
+            sock.broadcast = true
+            val msg = "{\"code\":\"$clean\"}".toByteArray(Charsets.UTF_8)
+            for (t in listOf("255.255.255.255", "127.0.0.1")) {
+                try { sock.send(java.net.DatagramPacket(msg, msg.size, java.net.InetAddress.getByName(t), 48321)) } catch (_: Exception) {}
+            }
+            var claimed = false
+            val deadline = System.currentTimeMillis() + 1800
+            val buf = ByteArray(1024)
+            while (System.currentTimeMillis() < deadline && !claimed) {
+                val pkt = java.net.DatagramPacket(buf, buf.size)
+                try { sock.receive(pkt) } catch (_: java.net.SocketTimeoutException) { continue } catch (_: Exception) { break }
+                val text = String(pkt.data, 0, pkt.length, Charsets.UTF_8)
+                val port = Regex("\"port\"\\s*:\\s*(\\d+)").find(text)?.groupValues?.get(1)?.toIntOrNull() ?: continue
+                val ip = pkt.address.hostAddress ?: continue
+                val base = if (ip.contains(':')) "http://[$ip]:$port" else "http://$ip:$port"
+                if (claim(base, clean)) { claimed = true }
+            }
+            sock.close()
+            if (!claimed && lastError == null) lastError = "未发现桌面网关：请确认手机与电脑在同一 Wi-Fi，且电脑端已生成 6 位配对码"
+            claimed
+        }.onFailure { lastError = it.toString() }.getOrDefault(false)
+    }
+
     private fun parseThread(o: JSONObject): TaskThread {
         val ts = o.optJSONArray("turns") ?: JSONArray()
         return TaskThread(
