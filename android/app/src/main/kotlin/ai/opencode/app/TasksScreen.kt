@@ -61,7 +61,7 @@ fun ByteWorldTasksScreen(onClose: () -> Unit) {
                 threads = list.sortedByDescending { it.updatedAt }
                 error = null
             } else if (ByteWorldGateway.isReady) {
-                error = "无法连接桌面任务网关（检查电脑端是否在运行/网络）"
+                error = "无法连接桌面任务网关：" + (TasksGatewayClient.lastError ?: "网络异常")
             } else {
                 error = "尚未配对桌面网关：请先在「配对 ByteWorld 桌面」粘贴带网关信息的配对链接"
             }
@@ -88,7 +88,9 @@ fun ByteWorldTasksScreen(onClose: () -> Unit) {
             Text("任务", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = fg, modifier = Modifier.weight(1f))
             Text("关闭", fontSize = 14.sp, color = muted, modifier = Modifier.clickable { onClose() })
         }
-        when {
+        if (!ByteWorldGateway.isReady) {
+            GatewayManualForm()
+        } else when {
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp)) }
             else -> {
                 val open = openThreadId?.let { id -> threads.firstOrNull { it.remoteId == id || it.id == id } }

@@ -1,5 +1,8 @@
 package ai.opencode.app
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.net.URLDecoder
 
 /**
@@ -7,11 +10,18 @@ import java.net.URLDecoder
  *
  * 来源：桌面配对链接 `/auth/connect/<code>?gw=<url-encoded>&gt=<token>`，或配对二维码 JSON
  * `{"code":..,"urls":[..],"gateway":{"url":..,"token":..}}`。配对文本进入 [captureFromPairingText]
- * 即抓出网关地址/口令，供「任务」页的 TasksGatewayClient 使用；旧版配对链接（无 gw/gt）保持为空。
+ * 即抓出网关地址/口令；也可在任务页手动填（[setManual]）。状态用 Compose state，保存后界面即时重组。
  */
 object ByteWorldGateway {
-    @Volatile var url: String? = null
-    @Volatile var token: String? = null
+    private var urlState by mutableStateOf<String?>(null)
+    private var tokenState by mutableStateOf<String?>(null)
+
+    var url: String?
+        get() = urlState
+        set(v) { urlState = v }
+    var token: String?
+        get() = tokenState
+        set(v) { tokenState = v }
 
     val isReady: Boolean get() = !url.isNullOrBlank() && !token.isNullOrBlank()
 

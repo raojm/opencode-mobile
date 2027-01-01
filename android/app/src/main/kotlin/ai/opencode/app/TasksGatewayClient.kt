@@ -41,10 +41,15 @@ data class TaskThread(
  * 网关地址/口令来自配对时抓到的 [ByteWorldGateway]。
  */
 object TasksGatewayClient {
+    /** 最近一次请求失败原因（显示在任务页红色提示里）。 */
+    @Volatile var lastError: String? = null
+
     private val http = OkHttpClient.Builder()
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
+    private val ioExec = java.util.concurrent.Executors.newCachedThreadPool()
+    private fun <T> io(block: () -> T): T = ioExec.submit(block).get()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
     private fun authed(path: String): Request.Builder? {
@@ -54,11 +59,11 @@ object TasksGatewayClient {
     }
 
     /** 桌面 5 个执行器及其实时模型清单（含 cost 倍率）。 */
-    fun catalog(): List<GatewayExecutor>? = runCatching {
-        val b = authed("/api/mobile/catalog")?.get()?.build() ?: return null
+    fun catalog(): List<GatewayExecutor>? = io { runCatching {
+        val b = authed("/api/mobile/catalog")?.get()?.build() ?: return@runCatching null
         http.newCall(b).execute().use { r ->
-            if (!r.isSuccessful) return null
-            val root = JSONObject(r.body?.string() ?: return null)
+            if (!r.isSuccessful) return@runCatching null
+            val root = JSONObject(r.body?.string() ?: return@runCatching null)
             val arr = root.optJSONArray("executors") ?: JSONArray()
             (0 until arr.length()).map { i ->
                 val e = arr.getJSONObject(i)
@@ -79,21 +84,21 @@ object TasksGatewayClient {
                 )
             }
         }
-    }.getOrNull()
+    }.onFailure { lastError = it.toString() }.getOrNull() }
 
     /** 手机端统一任务线程快照（含每个 turn 的执行 Agent/模型标签、状态、过程 events、结果、错误）。 */
-    fun threads(): List<TaskThread>? = runCatching {
-        val b = authed("/api/mobile/threads")?.get()?.build() ?: return null
+    fun threads(): List<TaskThread>? = io { runCatching {
+        val b = authed("/api/mobile/threads")?.get()?.build() ?: return@runCatching null
         http.newCall(b).execute().use { r ->
-            if (!r.isSuccessful) return null
-            val root = JSONObject(r.body?.string() ?: return null)
+            if (!r.isSuccessful) { lastError = "HTTP ${r.code}"; return@runCatching null }
+            val root = JSONObject(r.body?.string() ?: return@runCatching null)
             val arr = root.optJSONArray("threads") ?: JSONArray()
             (0 until arr.length()).map { i -> parseThread(arr.getJSONObject(i)) }
         }
-    }.getOrNull()
+    }.onFailure { lastError = it.toString() }.getOrNull() }
 
     /** 新建任务（threadId 为空）或在同一线程追问/切换 agent+模型（threadId 非空）。 */
-    fun dispatch(threadId: String?, title: String, executor: String, model: String, prompt: String): Boolean = runCatching {
+    fun dispatch(threadId: String?, title: String, executor: String, model: String, prompt: String): Boolean = io { runCatching {
         val body = JSONObject().apply {
             if (!threadId.isNullOrBlank()) put("thread_id", threadId)
             if (title.isNotBlank()) put("title", title)
@@ -101,14 +106,14 @@ object TasksGatewayClient {
             put("model", model)
             put("prompt", prompt)
         }.toString()
-        val b = authed("/api/mobile/turns")?.post(body.toRequestBody(jsonType))?.build() ?: return false
+        val b = authed("/api/mobile/turns")?.post(body.toRequestBody(jsonType))?.build() ?: return@runCatching false
         http.newCall(b).execute().use { it.isSuccessful }
-    }.getOrDefault(false)
+    }.getOrDefault(false) }
 
-    fun cancel(turnId: String): Boolean = runCatching {
-        val b = authed("/api/mobile/turns/$turnId/cancel")?.post(ByteArray(0).toRequestBody(null))?.build() ?: return false
+    fun cancel(turnId: String): Boolean = io { runCatching {
+        val b = authed("/api/mobile/turns/$turnId/cancel")?.post(ByteArray(0).toRequestBody(null))?.build() ?: return@runCatching false
         http.newCall(b).execute().use { it.isSuccessful }
-    }.getOrDefault(false)
+    }.getOrDefault(false) }
 
     private fun parseThread(o: JSONObject): TaskThread {
         val ts = o.optJSONArray("turns") ?: JSONArray()
