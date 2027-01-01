@@ -54,6 +54,7 @@ fun ByteWorldTasksScreen(onClose: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var openThreadId by remember { mutableStateOf<String?>(null) }
 
+    val gatewayReady = ByteWorldGateway.isReady
     LaunchedEffect(Unit) {
         while (true) {
             val list = TasksGatewayClient.threads()
@@ -62,13 +63,20 @@ fun ByteWorldTasksScreen(onClose: () -> Unit) {
                 error = null
             } else if (ByteWorldGateway.isReady) {
                 error = "无法连接桌面任务网关：" + (TasksGatewayClient.lastError ?: "网络异常")
-            } else {
-                error = "尚未配对桌面网关：请先在「配对 ByteWorld 桌面」粘贴带网关信息的配对链接"
             }
             if (catalog.isEmpty()) TasksGatewayClient.catalog()?.let { catalog = it }
             loading = false
             delay(2000)
         }
+    }
+    // 刚配对成功（6 位码 / 配对链接）：立刻清掉旧提示并拉一次列表+目录，不等下一轮 2s 轮询，避免闪现「尚未配对」空态。
+    LaunchedEffect(gatewayReady) {
+        if (!gatewayReady) return@LaunchedEffect
+        error = null
+        val list = TasksGatewayClient.threads()
+        if (list != null) threads = list.sortedByDescending { it.updatedAt }
+        if (catalog.isEmpty()) TasksGatewayClient.catalog()?.let { catalog = it }
+        loading = false
     }
 
     val bg = Color(0xFFF7F7F8)
@@ -435,20 +443,39 @@ private fun DispatchComposer(
 @Composable
 private fun GatewayManualForm() {
     var code by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val fg = Color(0xFF1A1A1A)
     val muted = Color(0xFF6B6B6B)
     Column(Modifier.fillMaxWidth().padding(16.dp)) {
-        Text("输入电脑端「手机端配对」显示的 6 位数字配对码（手机与电脑需在同一 Wi-Fi）：", fontSize = 13.sp, color = muted)
+        Text("输入电脑端「手机端配对」显示的 6 位数字配对码（同一 Wi-Fi 或外网均可；首次打开 App 也能直接配）：", fontSize = 13.sp, color = muted)
         Spacer(Modifier.height(10.dp))
         BasicTextField(code, { v -> code = v.filter { it.isDigit() }.take(6) }, singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 22.sp, color = fg),
             modifier = Modifier.fillMaxWidth().background(Color(0xFFF1F1F3), RoundedCornerShape(8.dp)).padding(10.dp),
             decorationBox = { inner -> Box { if (code.isEmpty()) Text("6 位配对码", fontSize = 16.sp, color = muted); inner() } })
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
+            val canPair = code.length == 6 && !busy
             Text("配对", fontSize = 14.sp, color = Color.White,
-                modifier = Modifier.background(if (code.length == 6) Color(0xFF111111) else Color(0xFF9A9A9A), RoundedCornerShape(16.dp)).clickable(enabled = code.length == 6) { TasksGatewayClient.discoverAndClaim(code) }.padding(horizontal = 18.dp, vertical = 8.dp))
-            val err = TasksGatewayClient.lastError
-            if (err != null) { Spacer(Modifier.size(8.dp)); Text(err, fontSize = 12.sp, color = Color(0xFFB3261E)) }
+                modifier = Modifier.background(if (canPair) Color(0xFF111111) else Color(0xFF9A9A9A), RoundedCornerShape(16.dp))
+                    .clickable(enabled = canPair) {
+                        busy = true
+                        // 发现 + 公网会合 + 兑换都要走网络（UDP 等 1.8s + 公网 HTTPS），放 IO 线程避免卡住 Compose 主线程。
+                        scope.launch {
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { TasksGatewayClient.discoverAndClaim(code) }
+                            busy = false
+                        }
+                    }
+                    .padding(horizontal = 18.dp, vertical = 8.dp))
+            if (busy) {
+                Spacer(Modifier.size(8.dp))
+                CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.size(6.dp))
+                Text("正在配对…", fontSize = 12.sp, color = muted)
+            } else {
+                val err = TasksGatewayClient.lastError
+                if (err != null) { Spacer(Modifier.size(8.dp)); Text(err, fontSize = 12.sp, color = Color(0xFFB3261E)) }
+            }
         }
     }
 }

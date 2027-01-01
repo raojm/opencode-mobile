@@ -41,6 +41,8 @@ data class TaskThread(
  * 网关地址/口令来自配对时抓到的 [ByteWorldGateway]。
  */
 object TasksGatewayClient {
+    private const val TAG = "ByteWorldPair"
+
     /** 最近一次请求失败原因（显示在任务页红色提示里）。 */
     @Volatile var lastError: String? = null
 
@@ -134,11 +136,18 @@ object TasksGatewayClient {
         }.onFailure { lastError = it.toString() }.getOrDefault(false)
     }
 
-    /** 局域网发现 + 兑换：UDP 广播 6 位配对码到 48321 → 桌面回端口 → http://<来源IP>:<端口>/api/mobile/pair/claim 兑换 url+token。 */
+    /**
+     * 6 位配对码配对（按顺序尝试三条路径）：
+     * 1) 同局域网：UDP 广播 6 位码到 48321 → 桌面回端口 → http://<来源IP>:<端口>/api/mobile/pair/claim；
+     * 2) 公网会合（[PairingRendezvous]）：仅凭 6 位码从公共公告板解出桌面网关的 OpenTunnel 公网地址 → claim。
+     *    非同局域网、且是首次打开 App（没有任何历史网关信息）时走这条；
+     * 3) 兜底：会合服务不可达时，用上次配对保存的网关地址直接 claim（一次性新码）。
+     */
     fun discoverAndClaim(code: String): Boolean = io {
         runCatching {
             val clean = code.trim()
             if (clean.length != 6 || clean.any { !it.isDigit() }) { lastError = "配对码应为 6 位数字"; return@runCatching false }
+            lastError = null
             // 先记下上次配对过的网关地址（经 OpenTunnel 公网可达），用于 UDP 发现不到时的跨网络兜底。
             val lastKnownUrl = ByteWorldGateway.url
             val sock = java.net.DatagramSocket()
@@ -149,6 +158,7 @@ object TasksGatewayClient {
                 try { sock.send(java.net.DatagramPacket(msg, msg.size, java.net.InetAddress.getByName(t), 48321)) } catch (_: Exception) {}
             }
             var claimed = false
+            var via = ""
             val deadline = System.currentTimeMillis() + 1800
             val buf = ByteArray(1024)
             while (System.currentTimeMillis() < deadline && !claimed) {
@@ -158,14 +168,30 @@ object TasksGatewayClient {
                 val port = Regex("\"port\"\\s*:\\s*(\\d+)").find(text)?.groupValues?.get(1)?.toIntOrNull() ?: continue
                 val ip = pkt.address.hostAddress ?: continue
                 val base = if (ip.contains(':')) "http://[$ip]:$port" else "http://$ip:$port"
-                if (claim(base, clean)) { claimed = true }
+                if (claim(base, clean)) { claimed = true; via = "lan-udp $base" }
             }
             sock.close()
-            // 跨网络兜底：UDP 发现不到时，用上次配对过的网关地址（OpenTunnel 公网隧道）直接 claim 新的 6 位码。
-            if (!claimed && !lastKnownUrl.isNullOrBlank()) {
-                if (claim(lastKnownUrl, clean)) claimed = true
+            if (!claimed) android.util.Log.i(TAG, "code=$clean LAN UDP discovery miss (no desktop reply) → try public rendezvous")
+            // 非同局域网 / 首次打开：用 6 位码向公网会合公告板查桌面的公网网关地址（ntfy 公告 → AES-GCM 解密）。
+            if (!claimed) {
+                val gwUrl = PairingRendezvous.resolveGatewayUrl(clean)
+                if (!gwUrl.isNullOrBlank()) {
+                    android.util.Log.i(TAG, "code=$clean rendezvous resolved gateway=$gwUrl → claim")
+                    if (claim(gwUrl, clean)) { claimed = true; via = "rendezvous $gwUrl" }
+                    else if (lastError?.startsWith("HTTP ") == true) {
+                        lastError = "已找到电脑端，但配对码无效或已过期（${lastError}），请在电脑端重新生成 6 位码"
+                    }
+                } else {
+                    android.util.Log.i(TAG, "code=$clean rendezvous miss (no valid announcement)")
+                }
             }
-            if (!claimed && lastError == null) lastError = "未发现桌面网关：请确认手机与电脑在同一 Wi-Fi，或电脑端网关在线且已生成新的 6 位配对码"
+            // 兜底：会合查询不到时，用上次配对过的网关地址（OpenTunnel 公网隧道）直接 claim 新的 6 位码。
+            if (!claimed && !lastKnownUrl.isNullOrBlank()) {
+                android.util.Log.i(TAG, "code=$clean try last-known gateway=$lastKnownUrl → claim")
+                if (claim(lastKnownUrl, clean)) { claimed = true; via = "last-known $lastKnownUrl" }
+            }
+            if (claimed) android.util.Log.i(TAG, "code=$clean claim ok via=$via")
+            if (!claimed && lastError == null) lastError = "未找到电脑端网关：请确认电脑端已显示新的 6 位配对码，且手机网络可访问互联网（同一 Wi-Fi 或外网均可）"
             claimed
         }.onFailure { lastError = it.toString() }.getOrDefault(false)
     }
