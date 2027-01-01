@@ -139,6 +139,8 @@ object TasksGatewayClient {
         runCatching {
             val clean = code.trim()
             if (clean.length != 6 || clean.any { !it.isDigit() }) { lastError = "配对码应为 6 位数字"; return@runCatching false }
+            // 先记下上次配对过的网关地址（经 OpenTunnel 公网可达），用于 UDP 发现不到时的跨网络兜底。
+            val lastKnownUrl = ByteWorldGateway.url
             val sock = java.net.DatagramSocket()
             sock.soTimeout = 400
             sock.broadcast = true
@@ -159,7 +161,11 @@ object TasksGatewayClient {
                 if (claim(base, clean)) { claimed = true }
             }
             sock.close()
-            if (!claimed && lastError == null) lastError = "未发现桌面网关：请确认手机与电脑在同一 Wi-Fi，且电脑端已生成 6 位配对码"
+            // 跨网络兜底：UDP 发现不到时，用上次配对过的网关地址（OpenTunnel 公网隧道）直接 claim 新的 6 位码。
+            if (!claimed && !lastKnownUrl.isNullOrBlank()) {
+                if (claim(lastKnownUrl, clean)) claimed = true
+            }
+            if (!claimed && lastError == null) lastError = "未发现桌面网关：请确认手机与电脑在同一 Wi-Fi，或电脑端网关在线且已生成新的 6 位配对码"
             claimed
         }.onFailure { lastError = it.toString() }.getOrDefault(false)
     }
