@@ -430,13 +430,19 @@ private fun EventRow(ev: TaskEvent) {
 private fun GatewayModel.fullId(): String = if (provider.isBlank() || id.startsWith("$provider/")) id else "$provider/$id"
 
 /**
- * 切到某个 Agent 时的默认模型：优先 0.00x 免费模型，其次清单第一个（桌面已把豆包工作账号默认模型排在最前）；
- * defaultOnly 执行器传空串走桌面默认模型；opencode 走手填默认 magpie/auto/auto。
+ * 切到某个 Agent 时的默认模型：
+ * - 优先 0.00x 免费模型，其次带订阅倍率（`0.22x` 这类 `…x`）的模型里的第一个
+ *   （桌面已把豆包工作账号默认模型排在最前；TRAE CN 账号内置模型也带倍率）；
+ * - 只有按量计费模型（如 dsh 的 `$0.15/$0.60`）时不替用户自动选，回空串=「默认模型」；
+ * - defaultOnly 执行器传空串走桌面默认模型；opencode 走手填默认 magpie/auto/auto。
  */
 private fun GatewayExecutor.defaultModelId(): String {
     if (defaultOnly) return ""
-    val m = models.firstOrNull { it.cost.isNotBlank() && it.cost.trim().startsWith("0.00") } ?: models.firstOrNull()
-    return m?.fullId() ?: "magpie/auto/auto"
+    val free = models.firstOrNull { it.cost.isNotBlank() && it.cost.trim().startsWith("0.00") }
+    val rated = models.firstOrNull { it.cost.trim().endsWith("x") }
+    (free ?: rated)?.let { return it.fullId() }
+    if (models.isNotEmpty()) return ""
+    return "magpie/auto/auto"
 }
 
 @Composable
