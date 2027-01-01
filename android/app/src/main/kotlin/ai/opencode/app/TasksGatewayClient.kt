@@ -148,8 +148,18 @@ object TasksGatewayClient {
             val body = JSONObject().put("code", code.trim()).toString()
             val req = Request.Builder().url("$base/api/mobile/pair/claim").post(body.toRequestBody(jsonType)).build()
             http.newCall(req).execute().use { r ->
-                if (!r.isSuccessful) { lastError = "HTTP ${r.code}"; return@runCatching false }
-                val root = JSONObject(r.body?.string() ?: return@runCatching false)
+                val text = r.body?.string() ?: ""
+                if (!r.isSuccessful) {
+                    // 桌面 claim 端点防护：错码过多自动作废 / 滑动窗口限速（429）→ 给出可操作的中文提示。
+                    val err = runCatching { JSONObject(text).optString("error") }.getOrDefault("")
+                    lastError = when (err) {
+                        "code_voided" -> "配对码错误次数过多已作废，请在电脑端刷新 6 位配对码后重试（HTTP ${r.code}）"
+                        "rate_limited" -> "尝试次数过多，请稍等片刻再试，或在电脑端刷新 6 位配对码（HTTP ${r.code}）"
+                        else -> "HTTP ${r.code}"
+                    }
+                    return@runCatching false
+                }
+                val root = JSONObject(text)
                 val gw = root.optJSONObject("gateway") ?: return@runCatching false
                 val u = gw.optString("url"); val tk = gw.optString("token")
                 if (u.isBlank() || tk.isBlank()) return@runCatching false
