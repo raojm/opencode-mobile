@@ -356,7 +356,7 @@ private fun DispatchComposer(
             // 该 Agent 的模型清单（带 cost）
             Box {
                 Text(
-                    if (model.isBlank()) "默认模型" else model,
+                    if (model.isBlank() || currentExec.defaultOnly || model == currentExec.label + "/") "默认模型" else model,
                     fontSize = 13.sp, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.background(Color(0xFFF1F1F3), RoundedCornerShape(14.dp)).clickable {
                         modelMenu = !currentExec.defaultOnly && (currentExec.models.isNotEmpty() || currentExec.source == "desktop")
@@ -412,7 +412,7 @@ private fun DispatchComposer(
                 modifier = Modifier.background(if (prompt.isBlank() || busy) Color(0xFF9A9A9A) else Color(0xFF111111), RoundedCornerShape(16.dp))
                     .clickable(enabled = prompt.isNotBlank() && !busy) {
                         busy = true
-                        onSubmit(exec, model, prompt.trim()) { ok ->
+                        onSubmit(exec, if (currentExec.defaultOnly) "" else model, prompt.trim()) { ok ->
                             busy = false
                             if (!ok && promptValue == null) Unit
                         }
