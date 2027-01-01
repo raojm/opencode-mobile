@@ -77,7 +77,8 @@ fun ByteWorldTasksScreen(onClose: () -> Unit) {
     val muted = Color(0xFF6B6B6B)
     val accent = Color(0xFF111111)
 
-    Column(Modifier.fillMaxSize().background(bg)) {
+    // 吸收空白区域点击：任务页是叠加在原会话页上方的全屏层，若不拦截，点空白处会穿透触发下层聊天页的按钮（附件/发送）。
+    Column(Modifier.fillMaxSize().background(bg).clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { }) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
