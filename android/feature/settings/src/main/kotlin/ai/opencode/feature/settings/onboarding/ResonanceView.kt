@@ -330,8 +330,14 @@ private fun ResonanceOnboardingPage(
                 onClick = { send(ResonanceFeature.Action.ScanTapped) },
                 symbol = SFSymbol.QrcodeViewfinder,
             )
+            ResonanceCardButton(
+                title = "输入 6 位配对码",
+                subtitle = "手机与电脑连同一 Wi-Fi，输入桌面弹窗里的数字即可配对",
+                palette = palette,
+                symbol = SFSymbol.Number,
+                onClick = { ai.opencode.core.byteworld.ByteWorldTasksEntry.open() },
+            )
             ResonanceQuietButton(stringResource(R.string.settings_resonance_add_manually), palette, onClick = { send(ResonanceFeature.Action.AddManuallyTapped) })
-            ResonanceQuietButton("输入 6 位配对码", palette, onClick = { ai.opencode.core.byteworld.ByteWorldTasksEntry.open() })
         }
     }
     val cancel = stringResource(CoreR.string.common_cancel)
@@ -364,8 +370,14 @@ private fun ResonanceOnboardingPage(
                     onClick = { send(ResonanceFeature.Action.ScanTapped) },
                     symbol = SFSymbol.QrcodeViewfinder,
                 )
+            ResonanceCardButton(
+                title = "输入 6 位配对码",
+                subtitle = "手机与电脑连同一 Wi-Fi，输入桌面弹窗里的数字即可配对",
+                palette = palette,
+                symbol = SFSymbol.Number,
+                onClick = { ai.opencode.core.byteworld.ByteWorldTasksEntry.open() },
+            )
                 ResonanceQuietButton(stringResource(R.string.settings_resonance_add_manually), palette, onClick = { send(ResonanceFeature.Action.AddManuallyTapped) })
-            ResonanceQuietButton("输入 6 位配对码", palette, onClick = { ai.opencode.core.byteworld.ByteWorldTasksEntry.open() })
             },
         ) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {

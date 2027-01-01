@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -423,5 +424,43 @@ internal fun ResonanceNavBar(
                 titlePlaceable.placeRelative(x, (height - titlePlaceable.height) / 2)
             }
         }
+    }
+}
+
+/** A large secondary action card: icon badge + title + hint + trailing chevron (ByteWorld 6 位配对码入口). */
+@Composable
+internal fun ResonanceCardButton(
+    title: String,
+    subtitle: String,
+    palette: ResonancePalette,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    symbol: SFSymbol = SFSymbol.Number,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 62.dp)
+            .motionPress(interaction)
+            .clip(OpenCodeShape.control)
+            .background(palette.sheet)
+            .border(1.dp, palette.hair, OpenCodeShape.control)
+            .clickable(interactionSource = interaction, indication = ripple(color = palette.fg), role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            Modifier.size(36.dp).clip(OpenCodeShape.control).background(palette.group),
+            contentAlignment = Alignment.Center,
+        ) {
+            OpenCodeIcon(symbol, contentDescription = null, size = 18.dp, tint = palette.fg)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = ResonanceText.pill, color = palette.fg)
+            Text(subtitle, style = ResonanceText.groupHint, color = palette.fg2)
+        }
+        OpenCodeIcon(SFSymbol.ChevronRight, contentDescription = null, size = 15.dp, tint = palette.fg3)
     }
 }
