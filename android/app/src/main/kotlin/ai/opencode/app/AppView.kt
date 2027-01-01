@@ -180,6 +180,8 @@ fun AppView(store: StoreOf<AppFeature.State, AppFeature.Action>) {
     }
     // The ByteWorld desktop pairing sheet lives over the connection screen.
     var byteWorldPairing by remember { mutableStateOf(false) }
+    // ByteWorld: 手机端统一任务页（桌面 mobile_gateway；悬浮「任务」入口 + 全屏任务页）。
+    var byteWorldTasks by remember { mutableStateOf(false) }
     OpenCodeAppTheme {
         // Media's file viewer renders Markdown files with the transcript's renderer.
         TranscriptMediaProviders {
@@ -227,6 +229,24 @@ fun AppView(store: StoreOf<AppFeature.State, AppFeature.Action>) {
                 )
             }
             AppAlerts(store, showsResonance)
+            // ByteWorld: 手机端统一任务页（复用桌面 mobile_gateway）。底部「任务」悬浮入口；打开后全屏显示任务页。
+            Box(Modifier.fillMaxSize()) {
+                if (byteWorldTasks) {
+                    ByteWorldTasksScreen(onClose = { byteWorldTasks = false })
+                } else {
+                    Text(
+                        "任务",
+                        color = androidx.compose.ui.graphics.Color.White,
+                        fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp),
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 12.dp, bottom = 20.dp)
+                            .then(Modifier.background(androidx.compose.ui.graphics.Color(0xFF111111), androidx.compose.foundation.shape.RoundedCornerShape(16.dp)))
+                            .clickable { byteWorldTasks = true }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
+                }
+            }
         }
         }
     }
