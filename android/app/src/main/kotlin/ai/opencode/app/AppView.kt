@@ -240,6 +240,7 @@ fun AppView(store: StoreOf<AppFeature.State, AppFeature.Action>) {
                         fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp),
                         modifier = Modifier
                             .align(Alignment.BottomStart)
+                            .navigationBarsPadding()
                             .padding(start = 12.dp, bottom = 20.dp)
                             .then(Modifier.background(androidx.compose.ui.graphics.Color(0xFF111111), androidx.compose.foundation.shape.RoundedCornerShape(16.dp)))
                             .clickable { byteWorldTasks = true }

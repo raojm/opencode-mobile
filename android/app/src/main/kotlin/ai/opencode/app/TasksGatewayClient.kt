@@ -54,6 +54,23 @@ object TasksGatewayClient {
     private fun <T> io(block: () -> T): T = ioExec.submit(block).get()
     private val jsonType = "application/json; charset=utf-8".toMediaType()
 
+    /** 把底层异常转成用户能看懂的一句话（避免把 java.net.SocketTimeoutException: failed to connect to … 整段甩到界面上）。 */
+    private fun friendlyError(t: Throwable): String = when (t) {
+        is java.net.SocketTimeoutException -> "连接超时（网络慢或电脑端离线）"
+        is java.net.ConnectException -> "连接失败（电脑端可能已离线）"
+        is java.net.UnknownHostException -> "域名解析失败，请检查网络"
+        is javax.net.ssl.SSLException -> "安全连接失败，请重试"
+        else -> {
+            val m = t.message ?: t.javaClass.simpleName
+            when {
+                m.contains("unexpected end of stream", true) || m.contains("ResponseEnded", true) ||
+                    m.contains("Connection reset", true) || m.contains("Broken pipe", true) ||
+                    m.contains("unexpected end of file", true) -> "连接中断（公共隧道抖动，正在重试）"
+                else -> m.take(120)
+            }
+        }
+    }
+
     private fun authed(path: String): Request.Builder? {
         val base = ByteWorldGateway.url?.trim()?.trimEnd('/') ?: return null
         val tok = ByteWorldGateway.token ?: return null
@@ -86,7 +103,7 @@ object TasksGatewayClient {
                 )
             }
         }
-    }.onFailure { lastError = it.toString() }.getOrNull() }
+    }.onFailure { lastError = friendlyError(it) }.getOrNull() }
 
     /** 手机端统一任务线程快照（含每个 turn 的执行 Agent/模型标签、状态、过程 events、结果、错误）。 */
     fun threads(): List<TaskThread>? = io { runCatching {
@@ -97,10 +114,10 @@ object TasksGatewayClient {
             val arr = root.optJSONArray("threads") ?: JSONArray()
             (0 until arr.length()).map { i -> parseThread(arr.getJSONObject(i)) }
         }
-    }.onFailure { lastError = it.toString() }.getOrNull() }
+    }.onFailure { lastError = friendlyError(it) }.getOrNull() }
 
-    /** 新建任务（threadId 为空）或在同一线程追问/切换 agent+模型（threadId 非空）。 */
-    fun dispatch(threadId: String?, title: String, executor: String, model: String, prompt: String): Boolean = io { runCatching {
+    /** 新建任务（threadId 为空）或在同一线程追问/切换 agent+模型（threadId 非空）。成功返回线程远程 id（用于立即打开详情），失败 null。 */
+    fun dispatch(threadId: String?, title: String, executor: String, model: String, prompt: String): String? = io { runCatching {
         val body = JSONObject().apply {
             if (!threadId.isNullOrBlank()) put("thread_id", threadId)
             if (title.isNotBlank()) put("title", title)
@@ -108,9 +125,15 @@ object TasksGatewayClient {
             put("model", model)
             put("prompt", prompt)
         }.toString()
-        val b = authed("/api/mobile/turns")?.post(body.toRequestBody(jsonType))?.build() ?: return@runCatching false
-        http.newCall(b).execute().use { it.isSuccessful }
-    }.getOrDefault(false) }
+        val b = authed("/api/mobile/turns")?.post(body.toRequestBody(jsonType))?.build() ?: return@runCatching null
+        http.newCall(b).execute().use { r ->
+            if (!r.isSuccessful) { lastError = "HTTP ${r.code}"; return@runCatching null }
+            val root = runCatching { JSONObject(r.body?.string() ?: "{}") }.getOrNull() ?: JSONObject()
+            if (!root.optBoolean("ok", true)) return@runCatching null
+            // 响应 thread_id 是远程 id（mt…），快照里的 remote_id 与之一致，可直接用作打开详情的 key；缺省返回 ""（成功但不知道 id）。
+            root.optString("thread_id").ifBlank { root.optString("id") }
+        }
+    }.onFailure { lastError = friendlyError(it) }.getOrNull() }
 
     fun cancel(turnId: String): Boolean = io { runCatching {
         val b = authed("/api/mobile/turns/$turnId/cancel")?.post(ByteArray(0).toRequestBody(null))?.build() ?: return@runCatching false
@@ -133,7 +156,7 @@ object TasksGatewayClient {
                 ByteWorldGateway.setManual(u, tk)
                 true
             }
-        }.onFailure { lastError = it.toString() }.getOrDefault(false)
+        }.onFailure { lastError = friendlyError(it) }.getOrDefault(false)
     }
 
     /**
@@ -193,7 +216,7 @@ object TasksGatewayClient {
             if (claimed) android.util.Log.i(TAG, "code=$clean claim ok via=$via")
             if (!claimed && lastError == null) lastError = "未找到电脑端网关：请确认电脑端已显示新的 6 位配对码，且手机网络可访问互联网（同一 Wi-Fi 或外网均可）"
             claimed
-        }.onFailure { lastError = it.toString() }.getOrDefault(false)
+        }.onFailure { lastError = friendlyError(it) }.getOrDefault(false)
     }
 
     private fun parseThread(o: JSONObject): TaskThread {
