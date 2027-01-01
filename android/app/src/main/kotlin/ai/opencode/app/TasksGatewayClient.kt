@@ -115,6 +115,25 @@ object TasksGatewayClient {
         http.newCall(b).execute().use { it.isSuccessful }
     }.getOrDefault(false) }
 
+    /** 用 6 位数字配对码向桌面网关兑换 {url, token}（一次性，无需 Bearer）。成功后写入 ByteWorldGateway。 */
+    fun claim(baseUrl: String, code: String): Boolean = io {
+        runCatching {
+            val base = baseUrl.trim().trimEnd('/')
+            if (base.isEmpty()) return@runCatching false
+            val body = JSONObject().put("code", code.trim()).toString()
+            val req = Request.Builder().url("$base/api/mobile/pair/claim").post(body.toRequestBody(jsonType)).build()
+            http.newCall(req).execute().use { r ->
+                if (!r.isSuccessful) { lastError = "HTTP ${r.code}"; return@runCatching false }
+                val root = JSONObject(r.body?.string() ?: return@runCatching false)
+                val gw = root.optJSONObject("gateway") ?: return@runCatching false
+                val u = gw.optString("url"); val tk = gw.optString("token")
+                if (u.isBlank() || tk.isBlank()) return@runCatching false
+                ByteWorldGateway.setManual(u, tk)
+                true
+            }
+        }.onFailure { lastError = it.toString() }.getOrDefault(false)
+    }
+
     private fun parseThread(o: JSONObject): TaskThread {
         val ts = o.optJSONArray("turns") ?: JSONArray()
         return TaskThread(

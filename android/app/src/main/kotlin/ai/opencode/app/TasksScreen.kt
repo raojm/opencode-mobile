@@ -439,9 +439,9 @@ private fun GatewayManualForm() {
         Spacer(Modifier.height(8.dp))
         BasicTextField(tk, { tk = it }, singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, color = fg),
             modifier = Modifier.fillMaxWidth().background(Color(0xFFF1F1F3), RoundedCornerShape(8.dp)).padding(10.dp),
-            decorationBox = { inner -> Box { if (tk.isEmpty()) Text("Bearer 口令", fontSize = 13.sp, color = muted); inner() } })
+            decorationBox = { inner -> Box { if (tk.isEmpty()) Text("6 位配对码（或 Bearer 口令）", fontSize = 13.sp, color = muted); inner() } })
         Spacer(Modifier.height(10.dp))
         Text("保存并连接", fontSize = 14.sp, color = Color.White,
-            modifier = Modifier.background(Color(0xFF111111), RoundedCornerShape(16.dp)).clickable { ByteWorldGateway.setManual(u, tk) }.padding(horizontal = 16.dp, vertical = 7.dp))
+            modifier = Modifier.background(Color(0xFF111111), RoundedCornerShape(16.dp)).clickable { val clean = tk.trim(); if (clean.length == 6 && clean.all { it.isDigit() }) { TasksGatewayClient.claim(u, clean) } else { ByteWorldGateway.setManual(u, clean) } }.padding(horizontal = 16.dp, vertical = 7.dp))
     }
 }
