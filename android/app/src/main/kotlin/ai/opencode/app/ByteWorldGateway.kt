@@ -11,11 +11,15 @@ import java.net.URLDecoder
  */
 object ByteWorldGateway {
     @Volatile var url: String? = null
-        private set
     @Volatile var token: String? = null
-        private set
 
     val isReady: Boolean get() = !url.isNullOrBlank() && !token.isNullOrBlank()
+
+    /** 手动设置（任务页「网关未配置」表单用）。 */
+    fun setManual(gatewayUrl: String, gatewayToken: String) {
+        url = gatewayUrl.trim().trimEnd('/')
+        token = gatewayToken.trim()
+    }
 
     fun captureFromPairingText(text: String) {
         val raw = text.trim()

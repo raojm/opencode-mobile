@@ -418,3 +418,26 @@ private fun DispatchComposer(
         }
     }
 }
+
+
+@Composable
+private fun GatewayManualForm() {
+    var u by remember { mutableStateOf("") }
+    var tk by remember { mutableStateOf("") }
+    val fg = Color(0xFF1A1A1A)
+    val muted = Color(0xFF6B6B6B)
+    Column(Modifier.fillMaxWidth().padding(16.dp)) {
+        Text("桌面任务网关未配置：在「配对 ByteWorld 桌面」粘贴带网关信息的配对链接可自动获取；也可以在这里手动填：", fontSize = 13.sp, color = muted)
+        Spacer(Modifier.height(10.dp))
+        BasicTextField(u, { u = it }, singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, color = fg),
+            modifier = Modifier.fillMaxWidth().background(Color(0xFFF1F1F3), RoundedCornerShape(8.dp)).padding(10.dp),
+            decorationBox = { inner -> Box { if (u.isEmpty()) Text("网关地址 https://<route>.<host>", fontSize = 13.sp, color = muted); inner() } })
+        Spacer(Modifier.height(8.dp))
+        BasicTextField(tk, { tk = it }, singleLine = true, textStyle = androidx.compose.ui.text.TextStyle(fontSize = 14.sp, color = fg),
+            modifier = Modifier.fillMaxWidth().background(Color(0xFFF1F1F3), RoundedCornerShape(8.dp)).padding(10.dp),
+            decorationBox = { inner -> Box { if (tk.isEmpty()) Text("Bearer 口令", fontSize = 13.sp, color = muted); inner() } })
+        Spacer(Modifier.height(10.dp))
+        Text("保存并连接", fontSize = 14.sp, color = Color.White,
+            modifier = Modifier.background(Color(0xFF111111), RoundedCornerShape(16.dp)).clickable { ByteWorldGateway.setManual(u, tk) }.padding(horizontal = 16.dp, vertical = 7.dp))
+    }
+}
