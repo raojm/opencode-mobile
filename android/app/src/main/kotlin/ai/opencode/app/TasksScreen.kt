@@ -212,8 +212,15 @@ private fun TaskDetail(
     var exec by remember { mutableStateOf(last?.executor ?: "opencode") }
     var model by remember { mutableStateOf(last?.modelLabel ?: "magpie/auto/auto") }
 
+    val scrollState = rememberScrollState()
+    // 打开线程或新 turn / 新事件到达时自动滚到底部，优先展示最新一轮（避免停在最早的历史）。
+    LaunchedEffect(thread.turns.size, thread.turns.lastOrNull()?.events?.size ?: 0) {
+        kotlinx.coroutines.delay(120)
+        scrollState.animateScrollTo(scrollState.maxValue)
+    }
+
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 4.dp)) {
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(scrollState).padding(vertical = 4.dp)) {
             for (turn in thread.turns) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).background(Color.White, RoundedCornerShape(12.dp)).padding(14.dp)) {
                     // 顶部：执行的 Agent · 模型 · 状态
