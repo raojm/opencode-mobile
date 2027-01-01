@@ -10,18 +10,42 @@ import java.net.URLDecoder
  *
  * 来源：桌面配对链接 `/auth/connect/<code>?gw=<url-encoded>&gt=<token>`，或配对二维码 JSON
  * `{"code":..,"urls":[..],"gateway":{"url":..,"token":..}}`。配对文本进入 [captureFromPairingText]
- * 即抓出网关地址/口令；也可在任务页手动填（[setManual]）。状态用 Compose state，保存后界面即时重组。
+ * 即抓出网关地址/口令；在任务页输入 6 位配对码经局域网 UDP 发现后也写入这里。
+ * 状态用 Compose state，保存后界面即时重组；并持久化到 SharedPreferences，App 重启/重装更新后免重配对。
  */
 object ByteWorldGateway {
     private var urlState by mutableStateOf<String?>(null)
     private var tokenState by mutableStateOf<String?>(null)
+    private var loaded = false
+
+    private val prefs: android.content.SharedPreferences? by lazy {
+        runCatching {
+            val app = Class.forName("android.app.ActivityThread")
+                .getMethod("currentApplication")
+                .invoke(null) as android.content.Context
+            app.getSharedPreferences("byteworld_gateway", android.content.Context.MODE_PRIVATE)
+        }.getOrNull()
+    }
+
+    private fun ensureLoaded() {
+        if (loaded) return
+        loaded = true
+        val p = prefs ?: return
+        if (urlState == null) urlState = p.getString("url", null)
+        if (tokenState == null) tokenState = p.getString("token", null)
+    }
+
+    private fun persist() {
+        val p = prefs ?: return
+        runCatching { p.edit().putString("url", urlState).putString("token", tokenState).apply() }
+    }
 
     var url: String?
-        get() = urlState
-        set(v) { urlState = v }
+        get() { ensureLoaded(); return urlState }
+        set(v) { urlState = v; persist() }
     var token: String?
-        get() = tokenState
-        set(v) { tokenState = v }
+        get() { ensureLoaded(); return tokenState }
+        set(v) { tokenState = v; persist() }
 
     val isReady: Boolean get() = !url.isNullOrBlank() && !token.isNullOrBlank()
 
