@@ -287,7 +287,7 @@ data class OpenCodePairingLink(
             val scheme = link.scheme ?: return null
             val authority = link.rawAuthority ?: return null
             var origin = "$scheme://$authority"
-            link.rawQuery?.let { origin += "?$it" }
+            // ByteWorld: /auth/connect/<code> 上的 ?gw=&gt=（桌面手机网关信息）不并入服务器地址，忽略 query 后照旧规范化
             link.rawFragment?.let { origin += "#$it" }
             val address = normalizedOrigin(origin) ?: return null
             return OpenCodePairingLink(address, parts[3])

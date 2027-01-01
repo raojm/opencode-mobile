@@ -58,6 +58,7 @@ android {
 }
 
 dependencies {
+    implementation(libs.okhttp)
     implementation(project(":core"))
     implementation(project(":server"))
     implementation(project(":feature:session"))

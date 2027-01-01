@@ -71,6 +71,7 @@ internal fun landPairing(arrival: PairingArrival?, server: OpenCodeServer, asked
 
 /** A pasted or scanned code, as a target to redeem, or as the reason it isn't one. */
 internal fun validatePairing(text: String): Result<OpenCodePairingLink> {
+    ByteWorldGateway.captureFromPairingText(text)
     val link = OpenCodePairingLink.decodeCopied(text)
     if (link == null) {
         // A code with one address the app can't use names it, rather than "isn't a pairing code".
