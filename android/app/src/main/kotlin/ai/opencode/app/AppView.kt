@@ -182,15 +182,23 @@ fun AppView(store: StoreOf<AppFeature.State, AppFeature.Action>) {
     var byteWorldPairing by remember { mutableStateOf(false) }
     // ByteWorld: 手机端统一任务页（桌面 mobile_gateway；悬浮「任务」入口 + 全屏任务页）。
     var byteWorldTasks by remember { mutableStateOf(false) }
+    var byteWorldTasksForceCode by remember { mutableStateOf(false) }
     // ByteWorld: 配对引导页/设置页的「输入 6 位配对码」入口通过该钩子打开任务页。
     androidx.compose.runtime.DisposableEffect(Unit) {
-        ai.opencode.core.byteworld.ByteWorldTasksEntry.onOpen = { byteWorldTasks = true }
+        ai.opencode.core.byteworld.ByteWorldTasksEntry.onOpen = { byteWorldTasksForceCode = true; byteWorldTasks = true }
         onDispose { ai.opencode.core.byteworld.ByteWorldTasksEntry.onOpen = null }
     }
     OpenCodeAppTheme {
         // Media's file viewer renders Markdown files with the transcript's renderer.
         TranscriptMediaProviders {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            // 启动主页逻辑：已配对 ByteWorld 网关但未连 OpenCode 时，启动后直接进入「任务」页。
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                if (!hasHome && ByteWorldGateway.isReady) {
+                    byteWorldTasksForceCode = false
+                    byteWorldTasks = true
+                }
+            }
             if (hasHome) {
                 val home = store.rememberScope<AppFeature.State, AppFeature.Action, HomeFeature.State, HomeFeature.Action>(
                     state = { it.home ?: HomeFeature.State.placeholder(OpenCodeServer(url = "", username = "", password = "")) },
@@ -237,7 +245,7 @@ fun AppView(store: StoreOf<AppFeature.State, AppFeature.Action>) {
             // ByteWorld: 手机端统一任务页（复用桌面 mobile_gateway）。底部「任务」悬浮入口；打开后全屏显示任务页。
             Box(Modifier.fillMaxSize()) {
                 if (byteWorldTasks) {
-                    ByteWorldTasksScreen(onClose = { byteWorldTasks = false })
+                    ByteWorldTasksScreen(onClose = { byteWorldTasks = false }, startWithCodeForm = byteWorldTasksForceCode)
                 } else if (!showsResonance) {
                     Text(
                         "任务",
@@ -248,7 +256,7 @@ fun AppView(store: StoreOf<AppFeature.State, AppFeature.Action>) {
                             .navigationBarsPadding()
                             .padding(start = 12.dp, bottom = 20.dp)
                             .then(Modifier.background(androidx.compose.ui.graphics.Color(0xFF111111), androidx.compose.foundation.shape.RoundedCornerShape(16.dp)))
-                            .clickable { byteWorldTasks = true }
+                            .clickable { byteWorldTasksForceCode = false; byteWorldTasks = true }
                             .padding(horizontal = 14.dp, vertical = 7.dp),
                     )
                 }

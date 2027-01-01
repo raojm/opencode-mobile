@@ -64,16 +64,18 @@ private fun TaskThread.displayTitle(): String =
 private fun TaskTurn.modelText(): String = modelLabel.ifBlank { "默认模型" }
 
 @Composable
-fun ByteWorldTasksScreen(onClose: () -> Unit) {
+fun ByteWorldTasksScreen(onClose: () -> Unit, startWithCodeForm: Boolean = false) {
     val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf<List<GatewayExecutor>>(emptyList()) }
     var threads by remember { mutableStateOf<List<TaskThread>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var openThreadId by remember { mutableStateOf<String?>(null) }
+    // 从配对页「输入 6 位配对码」进入时强制先显示配对表单（即使本地已保存过网关信息）。
+    var forceCodeForm by remember { mutableStateOf(startWithCodeForm) }
 
     // 系统返回键：详情 → 回列表；列表 / 配对表单 → 关闭任务页回到原页面（而不是把 App 退到桌面）。
-    BackHandler { if (openThreadId != null) openThreadId = null else onClose() }
+    BackHandler { if (openThreadId != null) openThreadId = null else if (forceCodeForm && ByteWorldGateway.isReady) forceCodeForm = false else onClose() }
 
     val gatewayReady = ByteWorldGateway.isReady
     LaunchedEffect(Unit) {
@@ -132,8 +134,12 @@ fun ByteWorldTasksScreen(onClose: () -> Unit) {
             )
             Text("关闭", fontSize = 14.sp, color = muted, modifier = Modifier.clickable { onClose() }.padding(start = 10.dp))
         }
-        if (!ByteWorldGateway.isReady) {
-            GatewayManualForm()
+        if (!ByteWorldGateway.isReady || forceCodeForm) {
+            GatewayManualForm(
+                canSkip = ByteWorldGateway.isReady,
+                onSkip = { forceCodeForm = false },
+                onPaired = { forceCodeForm = false },
+            )
         } else when {
             loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(28.dp)) }
             else -> {
@@ -574,7 +580,7 @@ private fun DispatchComposer(
 
 
 @Composable
-private fun GatewayManualForm() {
+private fun GatewayManualForm(canSkip: Boolean = false, onSkip: (() -> Unit)? = null, onPaired: (() -> Unit)? = null) {
     var code by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var err by remember { mutableStateOf<String?>(null) }
@@ -600,7 +606,7 @@ private fun GatewayManualForm() {
                         scope.launch {
                             val ok = withContext(Dispatchers.IO) { TasksGatewayClient.discoverAndClaim(code) }
                             busy = false
-                            if (!ok) err = TasksGatewayClient.lastError ?: "配对失败，请重试"
+                            if (ok) onPaired?.invoke() else err = TasksGatewayClient.lastError ?: "配对失败，请重试"
                         }
                     }
                     .padding(horizontal = 18.dp, vertical = 8.dp))
@@ -614,5 +620,8 @@ private fun GatewayManualForm() {
                 if (e != null) { Spacer(Modifier.size(8.dp)); Text(e, fontSize = 12.sp, color = Color(0xFFB3261E)) }
             }
         }
-    }
+        if (canSkip && onSkip != null) {
+            Spacer(Modifier.height(12.dp))
+            Text("已配对过？直接进入任务列表 ›", fontSize = 13.sp, color = muted, modifier = Modifier.clickable { onSkip() }.padding(vertical = 4.dp))
+        }    }
 }
